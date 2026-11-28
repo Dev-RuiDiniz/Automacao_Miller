@@ -6988,3 +6988,33 @@ em contêiner. Os 15 testes que dependiam de Node.js foram cobertos pelos
 32 contratos no host. As duas suítes JavaScript e a configuração do
 Compose também passaram. O renderizador corrigido ficou saudável e a
 landing aceitou a tentativa real 14 pelo Markdown salvo.
+
+Na execução 115, o Luna fechou as duas análises e recebeu 71 páginas-alvo
+para consolidar. A terceira resposta manteve 38 páginas pendentes.
+A exigência de cobertura integral interrompeu a tentativa antes do PDF.
+As três respostas da API direta ficaram abaixo do limite de saída
+configurado. Na terceira, a API registrou 24.256 tokens de saída,
+10.545 de raciocínio, para um limite de 96.000. A entrada tinha
+1.208.693 bytes. Um bloco revisado com 32 páginas foi reaberto ao
+compartilhar uma página de fronteira com um bloco pendente.
+
+A consolidação com pendências passou do esforço `high` para `xhigh` na
+API direta, com o mesmo modelo e o mesmo limite de saída. Uma chamada à API
+com entrada fictícia confirmou a configuração. A instrução de consolidação
+prioriza concluir cada inventário antes da síntese.
+
+O planejador mantém inventário já conferido quando a página em comum
+contém limites literais únicos e distintos e os vínculos das fichas são
+independentes. O complemento ainda revisa a página compartilhada e
+a validação rejeita intervalos que se sobreponham ao inventário
+preservado. Na reprodução offline da execução 115, o planejamento
+passou de 71 para 40 páginas-alvo. A página da fronteira continuou
+como alvo. O corpo JSON que reúne partes e pendências passou de
+1.119.874 para 834.275 bytes.
+
+Na versão final, 70 testes de Luna e balanceamento passaram, incluindo
+o fluxo sintético com PDF e a rejeição de sobreposição quando o complemento
+omite páginas intermediárias. A suíte completa registrou 495 aprovações
+no contêiner, com 15 testes dependentes de Node.js cobertos pelos contratos
+no host. O renderizador local ficou saudável e a execução real 117
+começou pelo Markdown já salvo.

@@ -47,7 +47,7 @@ def _client(monkeypatch, model=None, provider="openrouter"):
 
 @pytest.mark.parametrize(("provider", "large", "completion", "effort", "limit"), [
     ("openai", True, False, "high", 96000),
-    ("openai", False, True, "high", 96000),
+    ("openai", False, True, "xhigh", 96000),
     ("openai", False, False, "medium", 48000),
     ("openrouter", True, False, "medium", 48000),
 ])
@@ -730,6 +730,91 @@ def test_luna_rejeita_pedido_de_contexto_que_nao_foi_enviado(monkeypatch, diagno
     assert result.status_code == 422 and len(calls) == 1
     path, = diagnostics_root.rglob("ANV8D-*.json")
     assert json.loads(path.read_text())["falha"]["motivo"] == "luna_contexto_ou_impedimento"
+
+
+@pytest.mark.parametrize("scenario", ["valida", "sobreposicao_no_complemento", "id_compartilhado",
+                                       "limite_ambiguo", "sobreposicao_original", "paginas_omitidas",
+                                       "referencia_exata_no_complemento"])
+def test_luna_preserva_bloco_fechado_na_pagina_de_fronteira(monkeypatch, diagnostics_root, scenario):
+    calls = []
+    exact_new_limit = scenario == "referencia_exata_no_complemento"
+    record = full_record(8, "C" if exact_new_limit else "B")
+    identifier = record["id"]
+    text = source(12)
+    if scenario == "limite_ambiguo" or exact_new_limit:
+        text = text.replace("Evento C8\n", "Evento C8\nEvento B8\n")
+    overlapping = scenario in {"sobreposicao_no_complemento", "paginas_omitidas"}
+    preserve = overlapping or scenario == "valida" or exact_new_limit
+    closed_pages = list(range(8, 10 if scenario == "paginas_omitidas" else 13))
+    closed_start = "P8-L4" if exact_new_limit else "P8-L3"
+    closed_end = f"P{closed_pages[-1]}-L4"
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == list(range(1, 7)):
+            return response(targets)
+        if targets == list(range(7, 13)):
+            result = response(targets, [record])
+            for row in result["paginas"][:2]:
+                row["estado"] = "pendente"
+            open_block = response([7, 8])["reconciliacao_anexos"][0]
+            open_block.update(estado_revisao="pendente", pendencias=["Conferir a unidade inicial."],
+                              limites={"inicio": "P7-L2", "fim": "P8-L3" if scenario == "sobreposicao_original"
+                                       else "P8-L2"})
+            if scenario == "id_compartilhado":
+                open_block["unidades_fonte"][0]["ids_eventos"] = [identifier]
+            closed = response(closed_pages, [record])["reconciliacao_anexos"][0]
+            closed["limites"]["inicio"] = closed_start
+            result["reconciliacao_anexos"] = [open_block, closed]
+            return result
+
+        work, = data["pendencias"]
+        assert work["parte"] == 2
+        assert "## Página 8\n[2] Evento A8\n[3] Evento B8" in work["markdown_documental"]
+        if preserve:
+            assert work["paginas_alvo"] == [7, 8]
+            assert work["paginas_enviadas"] == list(range(5, 11))
+            assert work["inventario_preservado"] == [{
+                "paginas": closed_pages, "limites": {"inicio": closed_start, "fim": closed_end},
+                "ids_eventos": [identifier],
+            }]
+            supplement = response([7, 8])
+            addition = supplement["reconciliacao_anexos"][0]
+            addition["limites"]["fim"] = "P8-L3" if overlapping or exact_new_limit else "P8-L2"
+            if scenario == "paginas_omitidas":
+                addition["paginas"] = [7, 10]
+                addition["limites"]["fim"] = "P10-L4"
+        else:
+            assert work["paginas_alvo"] == list(range(7, 13))
+            assert "inventario_preservado" not in work
+            supplement = response(work["paginas_alvo"], [record])
+            supplement["registros"] = []  # O registro revisado permanece válido e segue vinculado.
+        return {"complementos": [dict(supplement, parte=2)],
+                "sintese": [{"texto": "Evento conferido na fonte.", "ids_eventos": [identifier]}]}
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(text),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    assert calls == [list(range(1, 7)), list(range(7, 13)), None]
+    if overlapping:
+        assert result.status_code == 422, result.text
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        assert json.loads(path.read_text())["falha"]["motivo"] == "sobreposicao_inventario_preservado"
+        assert "report_pdf_base64" not in result.json()
+        return
+    assert result.status_code == 200, result.text
+    with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+        assert json.loads(bundle.read("dados_anvisa_v8.jsonl")) == record
+        coverage = json.loads(bundle.read("cobertura_anvisa_v8.json"))
+        assert all(row["estado"] == "analisada" for row in coverage["paginas"])
+        if preserve:
+            closed, = [block for block in coverage["reconciliacao_anexos"] if block["paginas"] == closed_pages]
+            assert closed["limites"]["inicio"] == {"pagina": 8,
+                                                    "trecho_literal": "Evento C8" if exact_new_limit else "Evento B8"}
+            assert closed["unidades_fonte"][0]["ids_eventos"] == [identifier]
+        assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
 
 
 @pytest.mark.parametrize("completion", ["valida", "cobertura_pendente", "ficha_preservada_duplicada"])

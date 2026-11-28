@@ -1187,7 +1187,11 @@ ambas as análises. Evidências longas já verificadas seguem por página e
 localizador nessa chamada. O renderizador conserva os trechos literais para
 o relatório e para a verificação. Quando houver páginas com revisão incompleta, a mesma
 chamada também recebe o Markdown dessas páginas e o contexto necessário para
-fechar a cobertura e o inventário. Se um bloco inicial vier sem estado de
+fechar a cobertura e o inventário. A página que dois blocos compartilham
+continua em revisão. O bloco já conferido pode ser mantido se seus limites
+e os do bloco pendente forem únicos, delimitarem trechos distintos na
+fonte e seus vínculos de fichas forem independentes. O complemento não
+pode se sobrepor ao inventário preservado. Se um bloco inicial vier sem estado de
 revisão e declarar pendências válidas, o renderizador o trata como
 pendente para a consolidação. Uma ficha com evidência verificada e vínculo
 ausente no inventário é preservada. As páginas necessárias para resolver o
@@ -1207,8 +1211,9 @@ verificação. A conferência dos IDs confirma o vínculo com as fichas, e a
 interpretação permanece sujeita à conferência humana.
 
 Na API direta da OpenAI, as análises densas e a consolidação com pendências
-dispõem de esforço e limite de saída maiores. As métricas disponíveis da
-chamada ficam registradas na cobertura ou no diagnóstico privado.
+dispõem de esforço e limite de saída maiores. A consolidação com pendências
+usa esforço maior que as análises iniciais densas. As métricas disponíveis
+ficam registradas na cobertura ou no diagnóstico privado.
 
 Uma falha interrompe a sequência e impede o registro de relatório concluído.
 A retomada Luna reutiliza o Markdown persistido e refaz as fases de análise

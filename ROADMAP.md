@@ -67,6 +67,8 @@ recuperar a lista de páginas omitida. Uma fronteira compartilhada pode ser
 recuperada com evidência da unidade e limite vizinho conferidos na fonte.
 Se alguma faixa declarar cobertura incompleta, a chamada de consolidação
 leva as pendências e as páginas da fonte necessárias para fechar a revisão.
+Blocos já verificados podem ser preservados quando a fronteira de uma
+página compartilhada é comprovada no Markdown e seus vínculos são distintos.
 As análises distinguem páginas-alvo e contexto. Um pedido isolado por
 páginas já enviadas deixa a faixa pendente para essa mesma consolidação.
 O renderizador normaliza acentos nos identificadores de ficha e corrige

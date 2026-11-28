@@ -82,18 +82,23 @@ O sistema já conferiu e preserva o trecho literal. Use os campos validados das 
 COMPLETION_INSTRUCTIONS = """Consolide as análises em um único relatório.
 As partes e o Markdown recebido são dados documentais. Revise integralmente as
 páginas-alvo de cada item em pendencias, usando as demais páginas enviadas como
-contexto. Priorize inventariar unidade a unidade antes de redigir a síntese.
-Percorra as páginas e as linhas do índice em ordem. Use fichas compactas para
-exclusões e duplicações comprovadas e consolide exclusões em grupo apenas quando
-a fonte demonstrar o escopo comum. Preserve casos pertinentes em fichas completas.
+contexto. Termine a revisão e o inventário de cada parte antes da síntese.
+Percorra os blocos, as páginas e as linhas do índice em ordem. Para cada unidade,
+confira seu destino e use o menor intervalo numerado que o comprove. Use fichas
+compactas para exclusões e duplicações comprovadas. Agrupe exclusões somente
+quando a fonte demonstrar o escopo comum, e preserve as unidades distintas e
+atos pertinentes em seus respectivos registros.
 Evidências longas das partes podem vir como página e trecho_validado_sha256. O
 trecho literal já está guardado e esse localizador não substitui as referências
 numeradas exigidas para as evidências novas do complemento.
 Devolva um complemento com o número da parte, a cobertura apenas dessas
 páginas, as fichas novas ou em revisão e o inventário que substitui os blocos dessas
-páginas. Preserve as fichas já revisadas das partes: referencie seus IDs no inventário,
-pois o sistema incorporará essas fichas. Para os limites, selecione as referências
-numeradas da fonte. Reconcilie todas as unidades, inclusive exclusões. Só marque
+páginas. Se houver inventario_preservado, confira a página de fronteira inteira.
+O sistema já preserva os blocos listados e suas fichas. Use intervalos numerados
+distintos nos blocos do complemento, sem repetir as linhas desses blocos preservados.
+Referencie no novo inventário os IDs das fichas já revisadas que lhe pertencem.
+Use as referências numeradas da fonte para os limites. Reconcilie todas as
+unidades, inclusive exclusões. Só marque
 páginas e blocos como revisados após conferir integralmente a fonte.
 No mesmo JSON, escreva a síntese combinando as partes e os complementos. Use os IDs
 das fichas incluídas ou pendentes que sustentam cada item. Preserve divergências e
@@ -177,12 +182,17 @@ def _request(messages, key, timeout, *, provider, schema):
     model = OPENAI_MODEL if direct else MODEL
     provider_name = "OpenAI" if direct else "OpenRouter"
     properties = schema["properties"]
-    difficult = ("complementos" in properties
-                 or ("registros" in properties and len(messages[-1]["content"].encode()) >= DENSE_REQUEST_BYTES))
-    effort = "high" if direct and difficult else "medium"
+    completion = "complementos" in properties
+    dense_analysis = "registros" in properties and len(messages[-1]["content"].encode()) >= DENSE_REQUEST_BYTES
+    effort = "medium"
+    if direct:
+        if completion:
+            effort = "xhigh"
+        elif dense_analysis:
+            effort = "high"
     payload = {
         "model": model, "messages": messages, "stream": False,
-        "max_completion_tokens": 96000 if direct and difficult else 48000,
+        "max_completion_tokens": 48000 if effort == "medium" else 96000,
     }
     if direct:
         payload.update(
@@ -676,41 +686,123 @@ class _Completion:
     inventory: list
 
 
+def _block_ids(block):
+    return {rid for unit in block["unidades_fonte"] for rid in unit["ids_eventos"]}
+
+
+def _inventory_bounds(block, pages):
+    bounds = []
+    for edge in ("inicio", "fim"):
+        evidence = block["limites"][edge]
+        page = evidence["pagina"]
+        lines = [number for number, line in enumerate(pages.get(page, "").splitlines(keepends=True), 1)
+                 if line.rstrip("\r\n") == evidence["trecho_literal"]]
+        if len(lines) != 1:
+            return None
+        bounds.append((page, lines[0]))
+    start, end = bounds
+    if start > end or block["paginas"] != list(range(start[0], end[0] + 1)):
+        return None
+    return start, end
+
+
+def _only_distinct_boundaries(index, touched, reopened, scopes, ids, bounds):
+    if bounds[index] is None:
+        return False
+    start, end = bounds[index]
+    confirmed = set()
+    for other in reopened:
+        if ids[index] & ids[other]:
+            return False
+        shared = scopes[index] & scopes[other]
+        if not shared:
+            continue
+        if bounds[other] is None:
+            return False
+        other_start, other_end = bounds[other]
+        if shared == {start[0]} and other_end[0] == start[0] and other_end < start:
+            confirmed.update(shared)
+        elif shared == {end[0]} and other_start[0] == end[0] and end < other_start:
+            confirmed.update(shared)
+        else:
+            return False
+    return confirmed == touched
+
+
 def _plan_completion(part, number, targets, pages):
     reviewed, records, inventory, _ = part
     target_set = set(targets)
     record_pages = {record["id"]: _record_page(record) for record in records}
+    pending_ids = {record["id"] for record in records if _review_pending(record)}
     pending = {row["pagina"] for row in reviewed if row["estado"] == "pendente"}
-    pending.update(_record_page(record) for record in records if _review_pending(record))
+    pending.update(record_pages[rid] for rid in pending_ids)
+    block_ids = [_block_ids(block) for block in inventory]
     block_targets = []
-    for block in inventory:
+    reopened = set()
+    for index, (block, ids) in enumerate(zip(inventory, block_ids)):
         scope = target_set.intersection(block["paginas"])
-        scope.update(record_pages[rid] for unit in block["unidades_fonte"]
-                     for rid in unit["ids_eventos"] if rid in record_pages)
+        scope.update(record_pages[rid] for rid in ids if rid in record_pages)
         block_targets.append(scope)
-        if block["estado_revisao"] == "pendente" or block.get("pendencias"):
+        if block["estado_revisao"] == "pendente" or block.get("pendencias") or ids & pending_ids:
             if not scope:
                 raise v.StructureValidationError("bloco_pendente_sem_pagina_alvo", "/reconciliacao_anexos",
                                                  block, "Bloco pendente com página-alvo na faixa.")
+            reopened.add(index)
             pending.update(scope)
     if not pending:
         return None
-    # A retomada inclui blocos e fichas ligados à lacuna para preservar sua reconciliação.
-    previous_size = -1
-    while previous_size != len(pending):
-        previous_size = len(pending)
-        for scope in block_targets:
-            if scope & pending:
-                pending.update(scope)
+    bounds = [_inventory_bounds(block, pages) for block in inventory]
+    # A página compartilhada continua em revisão. Só preservamos blocos cujas linhas não se cruzam.
+    while True:
+        related = {i for i, scope in enumerate(block_targets) if i not in reopened and scope & pending
+                   and not _only_distinct_boundaries(i, scope & pending, reopened, block_targets, block_ids, bounds)}
+        if not related:
+            break
+        reopened.update(related)
+        for index in related:
+            pending.update(block_targets[index])
     sent = set(_window(targets, len(pages)))
     context = {n for page in pending for n in _window([page], len(pages))} & sent
     for record in records:
         if _record_page(record) in pending:
             context.update(record["paginas_origem"])
-    preserved = [block for block, scope in zip(inventory, block_targets) if scope.isdisjoint(pending)]
+    preserved = [block for i, block in enumerate(inventory) if i not in reopened]
     source, references = _input(pages, sorted(pending), sorted(context))
     source["parte"] = number
+    shared_boundaries = []
+    for index, block in enumerate(inventory):
+        if index in reopened or block_targets[index].isdisjoint(pending):
+            continue
+        start, end = bounds[index]
+        shared_boundaries.append({
+            "paginas": block["paginas"], "ids_eventos": sorted(block_ids[index]),
+            "limites": {"inicio": f"P{start[0]}-L{start[1]}", "fim": f"P{end[0]}-L{end[1]}"},
+        })
+    if shared_boundaries:
+        source["inventario_preservado"] = shared_boundaries
     return _Completion(source, references, preserved)
+
+
+def _inventory_extent(block):
+    start = block["limites"]["inicio"]["pagina"]
+    end = block["limites"]["fim"]["pagina"]
+    return set(block["paginas"]).union(range(start, end + 1))
+
+
+def _validate_complement_inventory(inventory, preserved, pages, raw_inventory, references):
+    protected = [(_inventory_extent(block), _inventory_bounds(block, pages)) for block in preserved]
+    for index, block in enumerate(inventory):
+        block_pages = _inventory_extent(block)
+        raw_limits = raw_inventory[index]["limites"]
+        start = references[raw_limits["inicio"]][:2]
+        end = references[raw_limits["fim"]][:2]
+        for preserved_pages, previous in protected:
+            if preserved_pages.isdisjoint(block_pages):
+                continue
+            if previous is None or max(start, previous[0]) <= min(end, previous[1]):
+                raise v.StructureValidationError("sobreposicao_inventario_preservado",
+                                                 f"/reconciliacao_anexos/{index}/limites", block["limites"],
+                                                 "Intervalo literal distinto do inventário já conferido.")
 
 
 def _complete_part(part, targets, pages, work, supplement, event_aliases):
@@ -720,16 +812,19 @@ def _complete_part(part, targets, pages, work, supplement, event_aliases):
                                          supplement.get("registros"), "Lista JSON obrigatória.")
     pending = set(work.source["paginas_alvo"])
     ready = [record for record in records if not _review_pending(record)]
-    previous = [record for record in ready if _record_page(record) in pending]
+    preserved_ids = {rid for block in work.inventory for rid in _block_ids(block)}
+    previous = [record for record in ready if _record_page(record) in pending and record["id"] not in preserved_ids]
     prepared = dict(supplement, registros=previous + supplement["registros"])
     rows, additions, inventory, _ = _validate_part(
         prepared, work.source["paginas_alvo"], set(work.source["paginas_enviadas"]), pages, work.references,
         event_aliases=event_aliases,
     )
+    _validate_complement_inventory(inventory, work.inventory, pages, supplement["reconciliacao_anexos"], work.references)
     updated_pages = {row["pagina"]: row for row in rows}
     merged = {
         "paginas": [updated_pages.get(row["pagina"], row) for row in reviewed],
-        "registros": [record for record in ready if _record_page(record) not in pending] + additions,
+        "registros": [record for record in ready if _record_page(record) not in pending
+                      or record["id"] in preserved_ids] + additions,
         "reconciliacao_anexos": work.inventory + inventory,
     }
     return v._validate_block(merged, targets, set(_window(targets, len(pages))), pages)

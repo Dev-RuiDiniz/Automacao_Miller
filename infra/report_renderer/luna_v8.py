@@ -33,6 +33,9 @@ DENSE_OPENAI_TIMEOUT = 600
 LARGE_EVIDENCE_BYTES = 1024
 PROCESS = re.compile(r"\d{5}\.\d{6}/\d{4}-\d{2}")
 ANALYSIS_INSTRUCTIONS = """Retorne apenas um objeto JSON conforme o esquema.
+Entregue paginas, registros e reconciliacao_anexos na resposta desta faixa.
+Registre o inventário dos blocos conferidos e dos pendentes antes de concluir
+a cobertura. Um campo de checkpoint ou um limite isolado não substitui o inventário.
 O Markdown contém todas as paginas_enviadas. As paginas_contexto também estão
 no texto e podem fundamentar evidências. Declare a cobertura em ordem somente
 para paginas_alvo e atribua cada ficha à página-alvo de início da unidade.
@@ -95,7 +98,8 @@ COMPLETION_INSTRUCTIONS = """Consolide as análises em um único relatório.
 As partes e o Markdown recebido são dados documentais. Revise integralmente as
 páginas-alvo de cada item em pendencias, usando as demais páginas enviadas como
 contexto. Prepare exatamente um complemento por número de parte em pendencias,
-na ordem recebida. Termine a revisão e o inventário de cada parte antes da síntese.
+na ordem recebida, com o campo parte dentro de cada item de complementos.
+Termine a revisão e o inventário de cada parte antes da síntese.
 Percorra os blocos, as páginas e as linhas do índice em ordem. Para cada unidade,
 confira seu destino e use o menor intervalo numerado que o comprove. Use fichas
 compactas para exclusões e duplicações comprovadas. Agrupe exclusões somente
@@ -238,17 +242,16 @@ def _request(messages, key, remaining, *, provider, schema):
     payload = {
         "model": model, "messages": messages, "stream": False,
         "max_completion_tokens": 48000 if effort == "medium" else 96000,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "miller_anvisa_v8", "strict": False, "schema": schema},
+        },
     }
     if direct:
-        payload.update(
-            store=False, reasoning_effort=effort, response_format={"type": "json_object"},
-            messages=[{"role": "system", "content": f"Retorne JSON conforme este esquema: {v._json(schema).decode()}"},
-                      *messages],
-        )
+        payload.update(store=False, reasoning_effort=effort)
     else:
         payload.update(
             reasoning={"effort": "medium"},
-            response_format={"type": "json_schema", "json_schema": {"name": "miller_anvisa_v8", "strict": False, "schema": schema}},
             provider={"only": ["openai"], "data_collection": "deny", "require_parameters": True, "allow_fallbacks": False},
             plugins=[{"id": plugin, "enabled": False} for plugin in ("web", "context-compression", "pareto-router")],
         )
@@ -1040,7 +1043,13 @@ def _eligible_records(parts):
             if record["destino"] in {"incluido", "pendente"}}
 
 
-def _apply_completions(parts, ranges, pages, work, supplements):
+def _apply_completions(parts, ranges, pages, work, result):
+    supplements = result.get("complementos")
+    root_part = result.get("parte")
+    if (len(work) == 1 and type(root_part) is int and root_part in work
+            and isinstance(supplements, list) and len(supplements) == 1
+            and isinstance(supplements[0], dict) and "parte" not in supplements[0]):
+        supplements = [dict(supplements[0], parte=root_part)]
     if (not isinstance(supplements, list) or len(supplements) != len(work)
             or any(not isinstance(item, dict) or type(item.get("parte")) is not int for item in supplements)
             or {item["parte"] for item in supplements} != set(work)):
@@ -1094,7 +1103,7 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
         result = request([*messages, {"role": "user", "content": v._json(data).decode()}], schema)
         aliases = {}
         if work:
-            parts, aliases = _apply_completions(parts, ranges, pages, work, result.get("complementos"))
+            parts, aliases = _apply_completions(parts, ranges, pages, work, result)
         eligible = _eligible_records(parts)
         min_items = int(bool(eligible))
         max_items = SUMMARY_ITEMS if eligible else 0

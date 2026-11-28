@@ -7089,3 +7089,21 @@ privado registra páginas e localizadores. A consolidação continua
 exigindo todas as referências válidas. Os 86 testes de Luna e
 balanceamento e a suíte com 511 aprovações passaram. O renderizador
 ficou saudável e a execução real 125 começou pelo Markdown salvo.
+
+Na execução 125, a primeira chamada devolveu 126 páginas declaradas
+analisadas e 12 fichas. A resposta omitiu o inventário de anexos e
+trouxe apenas um limite isolado. A validação registrou a ausência e
+interrompeu a execução antes da segunda chamada.
+
+A API direta passou a receber o esquema V8 em `response_format` com
+`strict: false`, como no transporte via OpenRouter. A OpenAI aceitou
+os esquemas iniciais e de complemento em testes com dados fictícios.
+No segundo teste, o único número de parte veio na raiz. O renderizador
+só reaproveita essa identificação quando ela coincide explicitamente
+com a única parte esperada e há um único complemento correspondente.
+As verificações de cobertura, inventário, fichas e evidências continuam.
+
+O replay da execução 125 continuou rejeitando corretamente o inventário
+ausente. Os 92 testes de Luna e balanceamento e a suíte completa com
+517 aprovações passaram. O renderizador ficou saudável e a execução
+real 127 começou pelo Markdown salvo.

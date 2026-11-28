@@ -1189,7 +1189,9 @@ a ordem e o número de chamadas ao modelo.
 
 O modelo retorna JSON estruturado com todo o contrato V8, incluindo justificativa
 nas fichas completas, IDs no inventário e observações de cobertura de até
-96 caracteres. Após a conferência das duas respostas, a chamada final recebe
+96 caracteres. A API recebe o esquema do transporte no formato de resposta e o
+renderizador confere cobertura, inventário e evidências na fonte.
+Após a conferência das duas respostas, a chamada final recebe
 ambas as análises. Evidências longas já verificadas seguem por página e
 localizador nessa chamada. O renderizador conserva os trechos literais para
 o relatório e para a verificação. Quando houver páginas com revisão incompleta, a mesma

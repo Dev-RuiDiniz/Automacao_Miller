@@ -85,6 +85,11 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
     def open_request(outbound, *, timeout):
         payload = json.loads(outbound.data)
         assert payload["max_completion_tokens"] == limit
+        assert payload["response_format"] == {
+            "type": "json_schema",
+            "json_schema": {"name": "miller_anvisa_v8", "strict": False, "schema": schema},
+        }
+        assert payload["messages"] == messages
         actual_effort = payload["reasoning_effort"] if provider == "openai" else payload["reasoning"]["effort"]
         assert actual_effort == effort
         return io.BytesIO(json.dumps({
@@ -103,6 +108,73 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
     assert result.metrics["prompt_tokens"] == 123
     assert result.metrics["completion_tokens"] == 456
     assert result.metrics["reasoning_tokens"] == 321
+
+
+def test_luna_exige_inventario_mesmo_quando_api_retorna_json_sem_ele(monkeypatch, diagnostics_root):
+    calls = []
+
+    def open_request(outbound, *, timeout):
+        payload = json.loads(outbound.data)
+        calls.append(payload)
+        result = response([1, 2], [full_record(1)])
+        result.pop("reconciliacao_anexos")
+        return io.BytesIO(json.dumps({"model": luna.OPENAI_MODEL, "choices": [{
+            "finish_reason": "stop", "message": {"content": json.dumps(result)},
+        }]}).encode())
+
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    result = _client(monkeypatch, provider="openai").post(
+        "/v1/analyze-anvisa-v8", json=_payload(source(4)), headers={"X-Internal-Token": "token-sintetico"},
+    )
+    assert result.status_code == 422
+    assert "report_pdf_base64" not in result.json()
+    payload, = calls
+    response_schema = payload["response_format"]["json_schema"]
+    assert response_schema["strict"] is False
+    assert "reconciliacao_anexos" in response_schema["schema"]["required"]
+    record_schema, _ = response_schema["schema"]["properties"]["registros"]["items"]["anyOf"]
+    assert record_schema["additionalProperties"] is True
+    assert record_schema["properties"]["campos_adicionais"] == {"type": "object"}
+    path, = diagnostics_root.rglob("ANV8D-*.json")
+    fault = json.loads(path.read_text())["falha"]
+    assert (fault["motivo"], fault["campo"]) == ("lista_obrigatoria", "/reconciliacao_anexos")
+
+
+@pytest.mark.parametrize(("outer_part", "two_parts", "accepted"), [
+    (2, False, True), (1, False, False), (None, False, False), (True, False, False), (2, True, False),
+])
+def test_luna_recupera_metadado_de_parte_so_quando_complemento_e_inequivoco(
+    monkeypatch, diagnostics_root, outer_part, two_parts, accepted,
+):
+    calls = []
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets is not None:
+            if targets == [2] or two_parts:
+                return {"contexto_necessario": targets}
+            return response(targets)
+        assert [work["parte"] for work in data["pendencias"]] == ([1, 2] if two_parts else [2])
+        result = {"complementos": [response([2])], "sintese": []}
+        if outer_part is not None:
+            result["parte"] = outer_part
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch, provider="openai").post(
+        "/v1/analyze-anvisa-v8", json=_payload(source(2)), headers={"X-Internal-Token": "token-sintetico"},
+    )
+    assert calls == [[1], [2], None]
+    if accepted:
+        assert result.status_code == 200, result.text
+        assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+    else:
+        assert result.status_code == 422, result.text
+        assert "report_pdf_base64" not in result.json()
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        assert json.loads(path.read_text())["falha"]["motivo"] == "complementos_invalidos"
 
 
 @pytest.mark.parametrize(("failed_call", "reason", "stage", "phase", "error_code", "expected_timeout"), [
@@ -174,6 +246,11 @@ def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
         elif pages == [2]:
             result = {"contexto_necessario": [2]}
         else:
+            response_schema = payload["response_format"]["json_schema"]["schema"]
+            assert set(response_schema["required"]) == {"sintese", "complementos"}
+            supplement = response_schema["properties"]["complementos"]["items"]
+            assert "reconciliacao_anexos" in supplement["required"]
+            assert supplement["properties"]["parte"]["enum"] == [2]
             result = {"sintese": [], "complementos": [dict(response([2]), parte=2)]}
         return io.BytesIO(json.dumps({"model": luna.OPENAI_MODEL, "choices": [{
             "finish_reason": "stop", "message": {"content": json.dumps(result)},

@@ -1148,10 +1148,10 @@ a faixa fica pendente para a chamada final. O renderizador valida a cobertura
 da faixa na consolidação antes de gerar o PDF.
 
 O Luna usa referências às linhas numeradas para as evidências das fichas e
-do inventário, inclusive para indicar o início e o fim dos blocos. Uma
-citação pode abranger linhas consecutivas da mesma página. O renderizador
-recupera a página e o trecho literal do Markdown, confere a ordem dos
-limites e as páginas permitidas e valida o resultado antes da síntese.
+do inventário, inclusive para indicar o início e o fim dos blocos. Um
+intervalo de evidência pode atravessar páginas consecutivas enviadas.
+O renderizador recupera o trecho literal de cada página do Markdown,
+confere a ordem dos limites e valida as páginas permitidas antes da síntese.
 Referência inválida interrompe a análise com diagnóstico.
 
 Uma evidência pode atravessar linhas vazias quando o intervalo ainda contém

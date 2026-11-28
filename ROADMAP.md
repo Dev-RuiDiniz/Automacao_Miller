@@ -57,8 +57,9 @@ OpenAI e parou na validação de citações com quebras de linha. O renderizador
 agora recupera o trecho original da página quando existe uma única versão
 literal e a diferença é só de espaçamento. As evidências das fichas e do
 inventário usam referências a linhas numeradas para vincular página e trecho
-à fonte, incluindo os limites dos blocos. Intervalos com texto podem incluir
-linhas vazias. Limites válidos permitem recuperar a lista de páginas omitida.
+à fonte, incluindo os limites dos blocos. Intervalos podem incluir linhas
+vazias e atravessar páginas consecutivas enviadas. Limites válidos permitem
+recuperar a lista de páginas omitida.
 Se alguma faixa declarar cobertura incompleta, a chamada de consolidação
 leva as pendências e as páginas da fonte necessárias para fechar a revisão.
 As análises distinguem páginas-alvo e contexto. Um pedido isolado por

@@ -6894,3 +6894,27 @@ Na execução 105, a primeira análise passou. A segunda respondeu com
 referências ao Markdown, mas uma evidência começava em uma página e
 terminava na seguinte. O renderizador rejeitou o intervalo antes da
 consolidação.
+
+## 2026-11-28 — Preserva evidências que atravessam páginas consecutivas
+
+O renderizador separa um intervalo que atravessa páginas em citações
+literais por página. Confere a ordem, a presença de todas as páginas
+intermediárias e as páginas permitidas da ficha. A evidência continua
+vinculada ao Markdown persistido.
+
+O teste sintético reproduziu o HTTP 422 anterior e passou com três
+chamadas e um único PDF. Em memória, a resposta da execução 105 passou
+na pré-validação com 99 páginas, três fichas e 82 evidências na segunda
+faixa. A consolidação ainda precisava conferir as pendências. A suíte
+Python teve 468 casos aprovados em contêiner. Os 15 contratos que exigiam
+Node.js foram cobertos pelos 32 testes de contrato no host. As duas suítes
+JavaScript e o Compose passaram. O renderizador ficou saudável na stack
+local em 28/11/2026.
+
+A execução 107 retornou HTTP 502 após falha de transporte na chamada à
+OpenAI. O prazo global estava desabilitado. Uma sondagem HTTPS sem corpo
+nem chave recebeu HTTP 401 da OpenAI, confirmando conectividade depois
+da falha. A execução 109 repetiu o despacho autorizado do Markdown salvo.
+Ela passou pela primeira análise. Na segunda, uma ficha informou no
+identificador uma página diferente da única página declarada e evidenciada.
+A execução encerrou antes da consolidação.

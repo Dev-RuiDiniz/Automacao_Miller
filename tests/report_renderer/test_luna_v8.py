@@ -273,6 +273,50 @@ def test_luna_resolve_intervalo_com_linha_vazia_e_paginas_omitidas(monkeypatch):
     assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
 
 
+def test_luna_preserva_evidencia_que_atravessa_paginas(monkeypatch):
+    calls = []
+    evidence = {"trecho_ref": {"inicio": "P2-L3", "fim": "P3-L3"}}
+    expected = [
+        {"pagina": 2, "trecho_literal": "Evento B2\nEvento C2"},
+        {"pagina": 3, "trecho_literal": "Evento A3\nEvento B3"},
+    ]
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data.get("paginas_alvo"))
+        if "partes" in data:
+            first = data["partes"][0]
+            assert first["registros"][0]["ato"]["evidencias"] == expected
+            assert first["reconciliacao_anexos"][0]["unidades_fonte"][0]["evidencias"] == expected
+            return {"sintese": [{"texto": "Evidências da unidade.", "ids_eventos": ["ANV8-P1-A"]}]}
+        targets = data["paginas_alvo"]
+        if 1 not in targets:
+            return response(targets)
+        record = full_record(1)
+        record["paginas_origem"] = [1, 2, 3]
+        record["ato"]["evidencias"] = [evidence]
+        result = response(targets, [record])
+        result["reconciliacao_anexos"][0]["unidades_fonte"][0]["evidencias"] = [evidence]
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(6)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 200, result.text
+    assert calls == [[1, 2, 3], [4, 5, 6], None]
+    assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+
+
+def test_luna_rejeita_intervalo_com_pagina_intermediaria_ausente():
+    pages = {number: f"\nEvento {number}\n" for number in range(1, 4)}
+    _, references = luna._input(pages, [1], [1, 3])
+    record = full_record(1)
+    record["ato"]["evidencias"] = [{"trecho_ref": {"inicio": "P1-L2", "fim": "P3-L2"}}]
+    with pytest.raises(v.StructureValidationError) as error:
+        luna._validate_part(response([1], [record]), [1], {1, 3}, pages, references)
+    assert error.value.diagnostic["motivo"] == "intervalo_evidencia_invalido"
+
+
 @pytest.mark.parametrize("linked", [True, False])
 def test_luna_reconcilia_ficha_sem_vinculo_na_terceira_chamada(monkeypatch, linked):
     calls = []
@@ -309,7 +353,8 @@ def test_luna_reconcilia_ficha_sem_vinculo_na_terceira_chamada(monkeypatch, link
 
 @pytest.mark.parametrize(("locator", "reason"), [
     ({"inicio": "P8-L2"}, "referencia_evidencia_invalida"),
-    ({"inicio": "P1-L3", "fim": "P2-L2"}, "intervalo_evidencia_invalido"),
+    ({"inicio": "P1-L3", "fim": "P2-L2"}, "pagina_fora_do_registro"),
+    ({"inicio": "P2-L3", "fim": "P1-L2"}, "intervalo_evidencia_invalido"),
     ({"inicio": "P1-L4", "fim": "P1-L2"}, "intervalo_evidencia_invalido"),
     ({"inicio": "P2-L2"}, "pagina_fora_do_registro"),
     ({"inicio": "P1-L1"}, "referencia_evidencia_sem_texto"),

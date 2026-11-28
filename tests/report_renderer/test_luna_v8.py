@@ -45,6 +45,72 @@ def _client(monkeypatch, model=None, provider="openrouter"):
     return TestClient(app)
 
 
+@pytest.mark.parametrize(("provider", "large", "completion", "effort", "limit"), [
+    ("openai", True, False, "high", 96000),
+    ("openai", False, True, "high", 96000),
+    ("openai", False, False, "medium", 48000),
+    ("openrouter", True, False, "medium", 48000),
+])
+def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, large, completion, effort, limit):
+    model = luna.OPENAI_MODEL if provider == "openai" else luna.MODEL
+
+    def open_request(outbound, *, timeout):
+        payload = json.loads(outbound.data)
+        assert payload["max_completion_tokens"] == limit
+        actual_effort = payload["reasoning_effort"] if provider == "openai" else payload["reasoning"]["effort"]
+        assert actual_effort == effort
+        return io.BytesIO(json.dumps({
+            "model": model,
+            "choices": [{"finish_reason": "stop", "message": {"content": "{}"}}],
+            "usage": {"prompt_tokens": 123, "completion_tokens": 456,
+                      "completion_tokens_details": {"reasoning_tokens": 321}},
+        }).encode())
+
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    messages = [{"role": "user", "content": "a" * (luna.DENSE_REQUEST_BYTES if large else 1)}]
+    schema = {"properties": {"complementos" if completion else "registros": {}}}
+    result = luna._request(messages, "sintetica", 20, provider=provider, schema=schema)
+    assert result.metrics["esforco"] == effort
+    assert result.metrics["limite_saida"] == limit
+    assert result.metrics["prompt_tokens"] == 123
+    assert result.metrics["completion_tokens"] == 456
+    assert result.metrics["reasoning_tokens"] == 321
+
+
+def test_luna_reduz_evidencia_longa_na_sintese_e_preserva_literal_no_pacote(monkeypatch):
+    quote = "Trecho sintético para conferir a fonte. " * 60
+    text = source(2).replace("Evento C1\n", f"Evento C1\n{quote}\n")
+    evidence = {"pagina": 1, "trecho_literal": quote}
+    calls = []
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data.get("paginas_alvo"))
+        if "partes" in data:
+            record = data["partes"][0]["registros"][0]
+            assert record["ato"]["evidencias"] == [{"pagina": 1, "trecho_literal": "Evento A1"}]
+            assert record["ressalvas"] == [{
+                "pagina": 1, "trecho_validado_sha256": hashlib.sha256(quote.encode()).hexdigest(),
+            }]
+            return {"sintese": [{"texto": "Ficha validada.", "ids_eventos": ["ANV8-P1-A"]}]}
+        if data["paginas_alvo"] == [2]:
+            return response([2])
+        record = full_record(1)
+        record["ressalvas"] = [evidence]
+        return response([1], [record])
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch, provider="openai").post(
+        "/v1/analyze-anvisa-v8", json=_payload(text), headers={"X-Internal-Token": "token-sintetico"},
+    )
+    assert result.status_code == 200, result.text
+    assert calls == [[1], [2], None]
+    with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+        record = json.loads(bundle.read("dados_anvisa_v8.jsonl"))
+        assert record["ressalvas"] == [evidence]
+        assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
+
+
 @pytest.mark.parametrize(("model", "provider"), [(None, "openrouter"), ("", "openrouter"), (luna.MODEL, "openai")])
 def test_luna_analisa_em_ordem_e_renderiza_sintese_com_evidencias_de_fronteira(monkeypatch, model, provider):
     text = source(8).replace("Evento A4", "Evento A4, processo 25351.004110/2026-19")
@@ -199,6 +265,119 @@ def test_luna_rejeita_limites_sem_referencia_valida(monkeypatch, diagnostics_roo
     diagnostic = json.loads(path.read_text())
     assert diagnostic["falha"]["motivo"] == reason
     assert diagnostic["resposta_rejeitada"]["reconciliacao_anexos"][0]["limites"] == limits
+
+
+@pytest.mark.parametrize("case", ["comprovada", "comprovada_no_complemento", "sem_evidencia", "sobreposta",
+                                 "pagina_intermediaria_omitida"])
+def test_luna_confere_pagina_compartilhada_por_blocos_vizinhos(monkeypatch, diagnostics_root, case):
+    calls = []
+
+    def shared_blocks(targets):
+        result = response(targets)
+        if targets[0] == 5:
+            second_start = "P7-L2" if case == "sobreposta" else "P7-L3"
+            first_evidence = "P6-L4" if case == "sem_evidencia" else "P7-L2"
+            result["reconciliacao_anexos"] = [
+                {"paginas": [5] if case == "pagina_intermediaria_omitida" else [5, 6],
+                 "limites": {"inicio": "P5-L2", "fim": "P7-L2"},
+                 "estado_revisao": "revisada", "pendencias": [],
+                 "unidades_fonte": [{"ids_eventos": [], "evidencias": [
+                     {"trecho_ref": {"inicio": "P6-L4", "fim": first_evidence}},
+                 ]}]},
+                {"paginas": [8], "limites": {"inicio": second_start, "fim": "P8-L4"},
+                 "estado_revisao": "revisada", "pendencias": [],
+                 "unidades_fonte": [{"ids_eventos": [], "evidencias": [
+                     {"trecho_ref": {"inicio": second_start, "fim": "P8-L2"}},
+                 ]}]},
+            ]
+        return result
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets is None:
+            if case == "comprovada_no_complemento":
+                assert data["pendencias"][0]["paginas_alvo"] == [5, 6, 7, 8]
+                return {"sintese": [], "complementos": [dict(shared_blocks([5, 6, 7, 8]), parte=2)]}
+            blocks = data["partes"][1]["reconciliacao_anexos"]
+            assert [block["paginas"] for block in blocks] == [[5, 6, 7], [7, 8]]
+            assert blocks[0]["limites"]["fim"] == {"pagina": 7, "trecho_literal": "Evento A7"}
+            assert blocks[1]["limites"]["inicio"] == {"pagina": 7, "trecho_literal": "Evento B7"}
+            assert blocks[0]["unidades_fonte"][0]["evidencias"][-1] == blocks[0]["limites"]["fim"]
+            return {"sintese": []}
+        if case == "comprovada_no_complemento" and targets[0] == 5:
+            return {"contexto_necessario": [5]}
+        return shared_blocks(targets)
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(8)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    if case.startswith("comprovada"):
+        assert result.status_code == 200, result.text
+        assert calls == [[1, 2, 3, 4], [5, 6, 7, 8], None]
+        assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+    else:
+        assert result.status_code == 422, result.text
+        assert calls == [[1, 2, 3, 4], [5, 6, 7, 8]]
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        diagnostic = json.loads(path.read_text())
+        assert diagnostic["falha"]["motivo"] == "referencia_limite_fora_do_bloco"
+        assert diagnostic["falha"]["campo"] == "/reconciliacao_anexos/0/limites/fim"
+
+
+@pytest.mark.parametrize(("case", "diagnostic"), [
+    ("vinculo_unico", None),
+    ("vinculo_ambiguo", "pagina_fora_do_registro"),
+    ("fora_da_janela", "referencia_evidencia_invalida"),
+    ("fora_da_unidade", "pagina_fora_do_registro"),
+])
+def test_luna_encaminha_ficha_com_origem_inconsistente_em_unidade_pendente(
+    monkeypatch, diagnostics_root, case, diagnostic,
+):
+    calls = []
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets is None:
+            assert data["partes"][1]["registros"] == []
+            assert data["pendencias"][0]["paginas_alvo"] == [6, 7]
+            supplement = response([6, 7], [full_record(6)])
+            return {"sintese": [{"texto": "A unidade começa na página 6.", "ids_eventos": ["ANV8-P6-A"]}],
+                    "complementos": [dict(supplement, parte=2)]}
+        if targets[0] == 1:
+            return response(targets)
+        record = full_record(7)
+        record["evidencias"] = [{"trecho_ref": {"inicio": "P7-L2"}}]
+        for field in v.FIELDS:
+            record[field]["evidencias"] = record["evidencias"]
+        first = {"fora_da_janela": "P2-L2", "fora_da_unidade": "P6-L2"}.get(case, "P6-L3")
+        record["ato"]["evidencias"] = [{"trecho_ref": {"inicio": first, "fim": "P7-L2"}}]
+        result = response(targets, [record])
+        block = result["reconciliacao_anexos"][0]
+        block.update(paginas=[6, 7], limites={"inicio": "P6-L3", "fim": "P7-L3"},
+                     pendencias=["Conferir a unidade."], unidades_fonte=[{
+                         "ids_eventos": [record["id"]],
+                         "evidencias": [{"trecho_ref": {"inicio": "P6-L3", "fim": "P7-L3"}}],
+                     }])
+        if case == "vinculo_ambiguo":
+            block["unidades_fonte"].append(dict(block["unidades_fonte"][0]))
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(8)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    if diagnostic is None:
+        assert result.status_code == 200, result.text
+        assert calls == [[1, 2, 3, 4], [5, 6, 7, 8], None]
+        assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+    else:
+        assert result.status_code == 422, result.text
+        assert calls == [[1, 2, 3, 4], [5, 6, 7, 8]]
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        assert json.loads(path.read_text())["falha"]["motivo"] == diagnostic
 
 
 def test_luna_resolve_pagina_e_citacao_por_referencia_na_ficha_e_no_inventario(monkeypatch):

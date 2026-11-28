@@ -6935,3 +6935,56 @@ exigiam Node.js foram cobertos pelos 32 testes no host. As duas suítes
 JavaScript e o Compose passaram. O renderizador corrigido está saudável
 na stack local. A execução 109 permanece como a última tentativa real
 observada nesta validação, sem PDF final.
+
+## 2026-11-28 — Distribui a carga do Luna e reduz a entrada da consolidação
+
+A execução 111 chegou à terceira chamada. A resposta final conservou
+35 páginas pendentes e a validação interrompeu o fluxo antes do PDF.
+As duas faixas anteriores somavam 520 e 1.561 identificadores de processo
+distintos por página. A consolidação de diagnóstico ocupava 1.105.929 bytes.
+
+O corte usa o tamanho do Markdown e o número de identificadores distintos
+por página como sinais de carga. O cálculo offline dessa fonte produziu
+duas faixas contíguas com 876 e 1.205 identificadores. As evidências longas
+já conferidas seguem na consolidação por página e localizador. Em memória,
+a terceira entrada da execução 111 passou de 1.105.929 para 675.028 bytes
+com essa projeção. Os trechos literais são preservados no renderizador.
+
+A API direta usa esforço alto e limite de saída de 96.000 tokens nas
+análises densas e na consolidação com pendências. As métricas disponíveis
+da API ficam na cobertura ou no diagnóstico privado. A ordem das três
+chamadas e a exigência de cobertura integral permanecem.
+
+A suíte Python teve 479 casos aprovados em contêiner. Os 15 testes com
+Node.js foram cobertos pelos 32 contratos no host. As duas suítes
+JavaScript e o Compose passaram. O renderizador corrigido ficou saudável
+na stack local e a tentativa real 13 foi despachada pelo Markdown salvo.
+
+Na execução 113, as duas chamadas à API direta do `gpt-6-luna` foram
+confirmadas. A segunda análise devolveu 16 fichas e 23 páginas pendentes.
+A validação parou antes da terceira chamada. O fim de um bloco estava
+em uma linha válida da página compartilhada com o bloco seguinte, e
+essa página havia sido omitida da lista do primeiro bloco. O diagnóstico
+privado registrou `referencia_limite_fora_do_bloco`. Nenhum PDF foi
+registrado para a tentativa 13.
+
+No diagnóstico da tentativa, três blocos tinham páginas de fronteira
+omitidas. As linhas de limite coincidiam com referências independentes
+das unidades, e os blocos vizinhos delimitavam trechos distintos na
+mesma página. A recuperação exige essas provas e confere o intervalo
+com o Markdown enviado.
+
+A conferência em memória da resposta 113 então encontrou uma ficha com
+um trecho válido de duas páginas e apenas uma página de origem declarada.
+O restante da resposta passou depois que o rascunho foi encaminhado à
+consolidação. O tratamento exige que as citações comprovem um intervalo
+de uma única unidade vinculada do inventário pendente e conserva o
+diagnóstico se o vínculo for ambíguo. A reprodução avançou até o
+planejamento da consolidação com 72 páginas de cobertura, 15 fichas,
+seis blocos e 266 evidências na segunda análise.
+
+Na versão com as duas correções, a suíte Python teve 488 testes aprovados
+em contêiner. Os 15 testes que dependiam de Node.js foram cobertos pelos
+32 contratos no host. As duas suítes JavaScript e a configuração do
+Compose também passaram. O renderizador corrigido ficou saudável e a
+landing aceitou a tentativa real 14 pelo Markdown salvo.

@@ -11,6 +11,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 from http.client import HTTPException as HTTPProtocolError
+from itertools import accumulate
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
@@ -24,6 +25,8 @@ CONTEXT_OVERLAP = 2
 SUMMARY_ITEMS = 6
 SUMMARY_ITEM_LIMIT = 500
 SUMMARY_REFERENCES = 8
+DENSE_REQUEST_BYTES = 512 * 1024
+LARGE_EVIDENCE_BYTES = 1024
 PROCESS = re.compile(r"\d{5}\.\d{6}/\d{4}-\d{2}")
 ANALYSIS_INSTRUCTIONS = """Retorne apenas um objeto JSON conforme o esquema.
 O Markdown contém todas as paginas_enviadas. As paginas_contexto também estão
@@ -55,8 +58,10 @@ Reconcilie o inventário e declare pendências de forma fiel quando não houver 
 Para os limites de cada bloco de reconciliacao_anexos, o transporte deste recorte
 usa apenas duas referências, inicio e fim, no formato P<página>-L<linha>. Por exemplo,
 a linha [7] sob ## Página 3 tem referência P3-L7. Use linhas numeradas das páginas
-do próprio bloco, em ordem de início e fim. O sistema recupera o texto original
-dos limites. Para uma evidência de ficha ou do inventário, selecione o trecho
+do próprio bloco, em ordem de início e fim. Inclua em paginas todas as páginas do
+intervalo, mesmo quando blocos vizinhos usam linhas distintas da mesma página.
+O sistema recupera o texto original dos limites. Para uma evidência de ficha ou
+do inventário, selecione o trecho
 com {"trecho_ref":{"inicio":"P3-L7"}}. Se abranger várias linhas, use também
 "fim" dentro de trecho_ref. O intervalo pode cruzar páginas consecutivas
 enviadas. Escolha somente as linhas necessárias para sustentar o campo.
@@ -71,11 +76,20 @@ Retorne um objeto JSON com a lista sintese. Cada item tem um texto em prosa simp
 ids_eventos com IDs distintos das fichas que sustentam o texto, dos destinos incluido ou pendente.
 Respeite os limites do esquema. Se não houver fichas nesses destinos, retorne a lista vazia.
 As fichas e as evidências serão apresentadas pelo sistema. Não reescreva nem devolva esses registros.
+Evidências longas das partes podem vir como página e trecho_validado_sha256.
+O sistema já conferiu e preserva o trecho literal. Use os campos validados das fichas na síntese.
 """
 COMPLETION_INSTRUCTIONS = """Consolide as análises em um único relatório.
 As partes e o Markdown recebido são dados documentais. Revise integralmente as
 páginas-alvo de cada item em pendencias, usando as demais páginas enviadas como
-contexto. Devolva um complemento com o número da parte, a cobertura apenas dessas
+contexto. Priorize inventariar unidade a unidade antes de redigir a síntese.
+Percorra as páginas e as linhas do índice em ordem. Use fichas compactas para
+exclusões e duplicações comprovadas e consolide exclusões em grupo apenas quando
+a fonte demonstrar o escopo comum. Preserve casos pertinentes em fichas completas.
+Evidências longas das partes podem vir como página e trecho_validado_sha256. O
+trecho literal já está guardado e esse localizador não substitui as referências
+numeradas exigidas para as evidências novas do complemento.
+Devolva um complemento com o número da parte, a cobertura apenas dessas
 páginas, as fichas novas ou em revisão e o inventário que substitui os blocos dessas
 páginas. Preserve as fichas já revisadas das partes: referencie seus IDs no inventário,
 pois o sistema incorporará essas fichas. Para os limites, selecione as referências
@@ -162,12 +176,17 @@ def _request(messages, key, timeout, *, provider, schema):
     direct = provider == "openai"
     model = OPENAI_MODEL if direct else MODEL
     provider_name = "OpenAI" if direct else "OpenRouter"
+    properties = schema["properties"]
+    difficult = ("complementos" in properties
+                 or ("registros" in properties and len(messages[-1]["content"].encode()) >= DENSE_REQUEST_BYTES))
+    effort = "high" if direct and difficult else "medium"
     payload = {
-        "model": model, "messages": messages, "stream": False, "max_completion_tokens": 48000,
+        "model": model, "messages": messages, "stream": False,
+        "max_completion_tokens": 96000 if direct and difficult else 48000,
     }
     if direct:
         payload.update(
-            store=False, reasoning_effort="medium", response_format={"type": "json_object"},
+            store=False, reasoning_effort=effort, response_format={"type": "json_object"},
             messages=[{"role": "system", "content": f"Retorne JSON conforme este esquema: {v._json(schema).decode()}"},
                       *messages],
         )
@@ -203,7 +222,18 @@ def _request(messages, key, timeout, *, provider, schema):
         result = json.loads(choice["message"]["content"])
         if not isinstance(result, dict):
             raise ValueError
-        return result
+        usage = body.get("usage")
+        usage = usage if isinstance(usage, dict) else {}
+        metrics = {name: usage[name] for name in ("prompt_tokens", "completion_tokens", "total_tokens")
+                   if type(usage.get(name)) is int and usage[name] >= 0}
+        completion_details = usage.get("completion_tokens_details")
+        completion_details = completion_details if isinstance(completion_details, dict) else {}
+        reasoning = completion_details.get("reasoning_tokens")
+        if type(reasoning) is int and reasoning >= 0:
+            metrics["reasoning_tokens"] = reasoning
+        metrics.update(esforco=effort, limite_saida=payload["max_completion_tokens"],
+                       entrada_bytes=len(request.data), saida_bytes=len(v._json(result)))
+        return v.ModelResult(result, body.get("id"), metrics)
     except v.AnvisaError:
         raise
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
@@ -293,10 +323,48 @@ def _resolve_evidence_references(result, pages, references, sent):
             result[section] = resolve(result[section], "/" + section)
 
 
-def _resolve_inventory_limits(result, references, sent, *, allow_pending=False):
+def _numbered_intervals(node, references):
+    # A expansão anterior já verificou a forma de cada trecho_ref e a janela enviada.
+    for item in v._walk(node):
+        if "trecho_ref" in item:
+            locator = item["trecho_ref"]
+            first = locator["inicio"]
+            yield references[first][:2], references[locator.get("fim", first)][:2]
+
+
+def _unit_confirms_boundary(block, edge, references, start, end):
+    units = block.get("unidades_fonte")
+    if not isinstance(units, list):
+        return False
+    for unit in units:
+        evidence = unit.get("evidencias") if isinstance(unit, dict) else None
+        if not isinstance(evidence, list):
+            continue
+        for first, last in _numbered_intervals(evidence, references):
+            if start <= first <= last <= end and (first == start if edge == "inicio" else last == end):
+                return True
+    return False
+
+
+def _shared_boundary_page(edge, page, start, end, neighboring_intervals):
+    shared = False
+    for other_start, other_end in neighboring_intervals:
+        intersection_start = max(start, other_start)
+        intersection_end = min(end, other_end)
+        if intersection_start <= intersection_end and intersection_start[0] <= page <= intersection_end[0]:
+            return False
+        if edge == "inicio" and other_end[0] == page and other_end < start:
+            shared = True
+        if edge == "fim" and other_start[0] == page and end < other_start:
+            shared = True
+    return shared
+
+
+def _resolve_inventory_limits(result, raw_inventory, references, targets, sent, *, allow_pending=False):
     inventory = result.get("reconciliacao_anexos")
     if not isinstance(inventory, list):
         return
+    locations = {}
     for index, block in enumerate(inventory):
         if not isinstance(block, dict):
             continue
@@ -327,16 +395,56 @@ def _resolve_inventory_limits(result, references, sent, *, allow_pending=False):
                 or any(type(page) is not int or page not in sent for page in block_pages)):
             raise v.StructureValidationError("paginas_bloco_invalidas", path + "/paginas", block_pages,
                                              "Lista de páginas do bloco enviadas nesta faixa.")
-        for edge, location in resolved.items():
-            if location[0] not in block_pages:
-                raise v.StructureValidationError("referencia_limite_fora_do_bloco", path + "/limites/" + edge,
-                                                 limits[edge], "Referência de uma página do próprio bloco.")
+        locations[index] = resolved
+
+    for index, resolved in locations.items():
+        block = inventory[index]
+        block_pages = block["paginas"]
+        missing = {edge: location[0] for edge, location in resolved.items() if location[0] not in block_pages}
+        if missing:
+            start, end = resolved["inicio"][:2], resolved["fim"][:2]
+            interval = list(range(start[0], end[0] + 1))
+            omitted_pages = set(missing.values())
+            can_restore = (omitted_pages <= targets and all(page in sent for page in interval)
+                           and block_pages == [page for page in interval if page not in omitted_pages])
+            neighbors = [(other["inicio"][:2], other["fim"][:2]) for other_index, other in locations.items()
+                         if other_index != index] if can_restore else []
+            for edge, page in missing.items():
+                if (can_restore and _shared_boundary_page(edge, page, start, end, neighbors)
+                        and _unit_confirms_boundary(raw_inventory[index], edge, references, start, end)):
+                    continue
+                path = f"/reconciliacao_anexos/{index}/limites/{edge}"
+                raise v.StructureValidationError("referencia_limite_fora_do_bloco", path, block["limites"][edge],
+                                                 "Referência de uma página do próprio bloco.")
+            block["paginas"] = interval
         block["limites"] = {edge: {"pagina": page, "trecho_literal": text}
                             for edge, (page, _line, text) in resolved.items()}
 
 
 def _window(targets, page_count):
     return range(max(1, targets[0] - CONTEXT_OVERLAP), min(page_count, targets[-1] + CONTEXT_OVERLAP) + 1)
+
+
+def _analysis_ranges(pages):
+    page_count = len(pages)
+    if page_count == 1:
+        return [[1]]
+
+    midpoint = (page_count + 1) // 2
+    middle = midpoint
+    process_counts = [len(set(PROCESS.findall(pages[page]))) for page in range(1, page_count + 1)]
+    total_processes = sum(process_counts)
+    if total_processes:
+        byte_sizes = [len(pages[page].encode()) for page in range(1, page_count + 1)]
+        total_bytes = sum(byte_sizes)
+        byte_factor = max(total_processes, page_count)
+        # Identificadores estimam carga de conferência documental, sem classificar atos.
+        weights = [size * byte_factor + 2 * total_bytes * processes
+                   for size, processes in zip(byte_sizes, process_counts)]
+        total_weight = sum(weights)
+        cuts = enumerate(accumulate(weights[:-1]), 1)
+        middle, _ = min(cuts, key=lambda cut: (abs(total_weight - 2 * cut[1]), abs(midpoint - cut[0])))
+    return [list(range(1, middle + 1)), list(range(middle + 1, page_count + 1))]
 
 
 def _canonical_event_id(identifier):
@@ -398,28 +506,89 @@ def _normalize_event_ids(result, targets):
     return aliases
 
 
-def _discard_unverified_drafts(result, targets, sent, pages):
+def _pending_unit_scope(result, raw, record_index, identifier, scope, targets, references):
+    inventory = result.get("reconciliacao_anexos")
+    raw_records = raw["registros"]
+    if (not isinstance(inventory, list) or not scope <= targets
+            or len(raw_records) != len(result["registros"])):
+        return set()
+
+    links = []
+    for block_index, block in enumerate(inventory):
+        units = block.get("unidades_fonte") if isinstance(block, dict) else None
+        if not isinstance(units, list):
+            continue
+        for unit_index, unit in enumerate(units):
+            ids = unit.get("ids_eventos") if isinstance(unit, dict) else None
+            if isinstance(ids, list) and identifier in ids:
+                links.append((block_index, unit_index, ids))
+    if len(links) != 1:
+        return set()
+
+    block_index, unit_index, ids = links[0]
+    block = inventory[block_index]
+    if (ids != [identifier] or not scope <= set(block["paginas"])
+            or not (block.get("estado_revisao") == "pendente" or block.get("pendencias"))):
+        return set()
+
+    raw_record = raw_records[record_index]
+    if any({"pagina", "trecho_literal"} <= item.keys() for item in v._walk(raw_record)):
+        return set()
+    citations = list(_numbered_intervals(raw_record, references))
+    raw_block = raw["reconciliacao_anexos"][block_index]
+    raw_units = raw_block["unidades_fonte"]
+    if len(raw_units) != len(block["unidades_fonte"]):
+        return set()
+    start = references[raw_block["limites"]["inicio"]][:2]
+    end = references[raw_block["limites"]["fim"]][:2]
+    unit = raw_units[unit_index]
+    for first, last in _numbered_intervals(unit.get("evidencias"), references):
+        if start <= first <= last <= end and citations and all(first <= begin <= finish <= last
+                                                               for begin, finish in citations):
+            return scope
+    return set()
+
+
+def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
     rows, records = result.get("paginas"), result.get("registros")
     if not isinstance(rows, list) or not isinstance(records, list):
         return
     pending = {row["pagina"] for row in rows if isinstance(row, dict)
                and row.get("estado") == "pendente" and type(row.get("pagina")) is int}
-    if not pending:
-        return
+    target_set = set(targets)
+    deferred_pages = set()
     verified = []
-    for record in records:
+    for index, record in enumerate(records):
         identifier = record.get("id") if isinstance(record, dict) else None
         match = re.match(r"^ANV8-P([1-9][0-9]*)-", identifier) if isinstance(identifier, str) else None
-        if match and int(match[1]) in pending:
+        if not match:
+            verified.append(record)
+            continue
+        page_id = int(match[1])
+        origins = record.get("paginas_origem")
+        evidenced = {item["pagina"] for item in v._walk(record) if {"pagina", "trecho_literal"} <= item.keys()
+                     and type(item["pagina"]) is int}
+        outside = isinstance(origins, list) and any(page not in origins for page in evidenced)
+        if page_id in pending or outside:
             try:
                 v._validate_records([record], targets, sent, pages, allow_pending_review=True)
-            except v.EvidenceValidationError:
-                # A fonte dessa ficha será conferida no complemento da página pendente.
-                continue
+            except v.EvidenceValidationError as exc:
+                if page_id in pending:
+                    continue  # A fonte dessa ficha será conferida no complemento da página pendente.
+                if exc.diagnostic["motivo"] == "pagina_fora_do_registro":
+                    scope = _pending_unit_scope(result, raw, index, identifier, evidenced.union(origins),
+                                                target_set, references)
+                    if scope:
+                        deferred_pages.update(scope)
+                        continue
             except v.StructureValidationError:
                 pass  # A validação do bloco registra a estrutura com o caminho original.
         verified.append(record)
     result["registros"] = verified
+    for row in rows:
+        if (isinstance(row, dict) and type(row.get("pagina")) is int and row["pagina"] in deferred_pages
+                and row.get("estado") == "analisada"):
+            row.update(estado="pendente", observacao="Conferir a página inicial da unidade pelas evidências.")
 
 
 def _validate_coverage(result, targets, sent, pages, *, allow_pending):
@@ -450,9 +619,10 @@ def _validate_part(result, targets, sent, pages, references, *, allow_pending=Fa
     restored = _restore_literal_evidence(result, pages, sent)
     _resolve_evidence_references(restored, pages, references, sent)
     aliases = _normalize_event_ids(restored, set(targets))
-    _resolve_inventory_limits(restored, references, sent, allow_pending=allow_pending)
+    _resolve_inventory_limits(restored, result.get("reconciliacao_anexos"), references, set(targets), sent,
+                              allow_pending=allow_pending)
     if allow_pending:
-        _discard_unverified_drafts(restored, targets, sent, pages)
+        _discard_unverified_drafts(restored, result, targets, sent, pages, references)
     checked = _validate_coverage(restored, targets, sent, pages, allow_pending=allow_pending)
     for index, row in enumerate(checked[0]):
         if len(row["observacao"]) > OBSERVATION_LIMIT:
@@ -595,10 +765,23 @@ def _apply_completions(parts, ranges, pages, work, supplements):
     return completed, aliases
 
 
+def _consolidation_view(value):
+    if isinstance(value, dict):
+        quote = value.get("trecho_literal")
+        if "pagina" in value and isinstance(quote, str) and len(quote.encode()) > LARGE_EVIDENCE_BYTES:
+            compact = {key: item for key, item in value.items() if key != "trecho_literal"}
+            compact["trecho_validado_sha256"] = hashlib.sha256(quote.encode()).hexdigest()
+            return compact
+        return {key: _consolidation_view(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_consolidation_view(item) for item in value]
+    return value
+
+
 def _consolidate(parts, ranges, pages, base, request, diagnose):
     inputs = [{"paginas": reviewed, "registros": [record for record in records if not _review_pending(record)],
                "reconciliacao_anexos": inventory} for reviewed, records, inventory, _ in parts]
-    data = {"partes": inputs}
+    data = {"partes": _consolidation_view(inputs)}
     result = None
     try:
         work = {}
@@ -668,21 +851,23 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         raise v.AnvisaError("VALIDAÇÃO: o prompt instalado diverge do V8 aprovado.")
     model = OPENAI_MODEL if provider == "openai" else MODEL
     deadline = time.monotonic() + timeout if timeout else None
+    metrics = []
 
     def request(messages, schema):
         remaining = deadline - time.monotonic() if deadline is not None else 360
         if remaining <= 0:
             raise v.AnvisaError("IA: prazo total da análise Luna atingido.")
-        return _request(messages, key, min(remaining, 360), provider=provider, schema=schema)
+        result = _request(messages, key, min(remaining, 360), provider=provider, schema=schema)
+        if measurement := getattr(result, "metrics", None):
+            metrics.append(measurement)
+        return result
 
     def diagnose(details):
-        return diagnostic_sink({"model": model, "provider": provider, "prompt_sha256": v.PROMPT_HASH, **details})
+        return diagnostic_sink({"model": model, "provider": provider, "prompt_sha256": v.PROMPT_HASH,
+                                "metricas_chamadas": metrics, **details})
 
     base = [{"role": "system", "content": text} for text in (prompt.decode(), ANALYSIS_INSTRUCTIONS, INSTRUCTIONS)]
-    middle = (page_count + 1) // 2
-    ranges = [list(range(1, middle + 1))]
-    if middle < page_count:
-        ranges.append(list(range(middle + 1, page_count + 1)))
+    ranges = _analysis_ranges(pages)
     parts = [_part(pages, targets, base, request, diagnose) for targets in ranges]
     parts, summary = _consolidate(parts, ranges, pages, base, request, diagnose)
     reviewed = [row for part in parts for row in part[0]]
@@ -702,5 +887,6 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         "totais_por_categoria": dict(Counter(record["categoria"] for record in records if record["destino"] == "incluido")),
         "ultimo_bloco_fechado": page_count, "eventos_abertos": [], "proximo_bloco": None,
         "pendencias_integridade": [], "evidencias_literais_conferidas": sum(part[3] for part in parts),
-        "processamento_incremental": {"modo": "luna_analise_e_sintese", "chamadas": len(parts) + 1, "lotes_reutilizados": 0},
+        "processamento_incremental": {"modo": "luna_analise_e_sintese", "chamadas": len(parts) + 1,
+                                      "lotes_reutilizados": 0, "metricas_chamadas": metrics},
     }

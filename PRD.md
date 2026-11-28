@@ -1136,7 +1136,9 @@ reconciliação, classificação de erros e download autenticado somente após
 ## Análise e síntese Anvisa V8 com Luna
 
 O renderizador divide o Markdown paginado persistido em duas faixas contíguas,
-com até duas páginas de sobreposição por lado. A página de início da unidade
+com até duas páginas de sobreposição por lado. Quando encontra identificadores
+de processo, usa o tamanho do texto e a quantidade de identificadores distintos
+por página para equilibrar a carga. A página de início da unidade
 determina a parte responsável pela ficha. O renderizador aguarda e valida a
 resposta da primeira análise antes de enviar a segunda faixa. Para um documento
 de uma página, há apenas uma faixa de análise. O índice de ocorrências literais
@@ -1158,6 +1160,9 @@ Uma evidência pode atravessar linhas vazias quando o intervalo ainda contém
 texto documental. Se a lista de páginas de um bloco for omitida, o
 renderizador a deriva de limites válidos em ordem, desde que todas as
 páginas do intervalo tenham sido enviadas.
+Uma página omitida na fronteira entre blocos pode ser recuperada da fonte
+quando uma evidência da unidade comprova a linha do limite e o bloco vizinho
+tem um limite válido, sem sobreposição, na mesma página.
 
 Antes de validar a resposta, o renderizador remove acentos dos sufixos dos
 identificadores de ficha e atualiza os vínculos de evento no inventário e
@@ -1178,7 +1183,9 @@ a ordem e o número de chamadas ao modelo.
 O modelo retorna JSON estruturado com todo o contrato V8, incluindo justificativa
 nas fichas completas, IDs no inventário e observações de cobertura de até
 96 caracteres. Após a conferência das duas respostas, a chamada final recebe
-ambas as análises. Quando houver páginas com revisão incompleta, a mesma
+ambas as análises. Evidências longas já verificadas seguem por página e
+localizador nessa chamada. O renderizador conserva os trechos literais para
+o relatório e para a verificação. Quando houver páginas com revisão incompleta, a mesma
 chamada também recebe o Markdown dessas páginas e o contexto necessário para
 fechar a cobertura e o inventário. Se um bloco inicial vier sem estado de
 revisão e declarar pendências válidas, o renderizador o trata como
@@ -1187,6 +1194,10 @@ ausente no inventário é preservada. As páginas necessárias para resolver o
 vínculo passam pela conferência na chamada final. Rascunhos
 com evidência inválida em páginas declaradas pendentes só podem entrar no
 resultado por meio de nova conferência da fonte na consolidação.
+Se uma ficha inicial tiver páginas de origem incompatíveis com suas
+citações numeradas, ela também pode ser encaminhada para essa conferência
+quando todas as citações couberem no trecho de uma única unidade vinculada
+do inventário pendente. A página de início continua sujeita à revisão.
 
 A cobertura integral e os complementos passam pela validação antes da geração
 do PDF. Lacunas técnicas remanescentes interrompem a tentativa. A síntese
@@ -1194,6 +1205,10 @@ cita IDs de fichas incluídas ou pendentes e integra o PDF único e o relatório
 As fichas e evidências validadas permanecem no relatório e no pacote de
 verificação. A conferência dos IDs confirma o vínculo com as fichas, e a
 interpretação permanece sujeita à conferência humana.
+
+Na API direta da OpenAI, as análises densas e a consolidação com pendências
+dispõem de esforço e limite de saída maiores. As métricas disponíveis da
+chamada ficam registradas na cobertura ou no diagnóstico privado.
 
 Uma falha interrompe a sequência e impede o registro de relatório concluído.
 A retomada Luna reutiliza o Markdown persistido e refaz as fases de análise

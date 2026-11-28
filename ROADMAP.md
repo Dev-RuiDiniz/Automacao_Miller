@@ -51,6 +51,10 @@ A implantação na VPS e a retomada do documento do cliente permanecem pendentes
 
 **28/11/2026 — Anvisa V8 Luna em sequência.** A implementação analisa as duas
 faixas em ordem, valida as respostas e pede a síntese que integra o PDF único.
+O corte por tamanho e densidade de identificadores distribui a carga entre
+as duas faixas. A consolidação recebe localizadores para evidências longas
+já verificadas, e a API direta reserva mais capacidade para análises densas
+e para fechar pendências.
 O complemento de desenvolvimento aceita `OPENAI_API_KEY` para chamar o
 `gpt-6-luna` direto. Um teste na stack local recebeu a primeira resposta da
 OpenAI e parou na validação de citações com quebras de linha. O renderizador
@@ -59,7 +63,8 @@ literal e a diferença é só de espaçamento. As evidências das fichas e do
 inventário usam referências a linhas numeradas para vincular página e trecho
 à fonte, incluindo os limites dos blocos. Intervalos podem incluir linhas
 vazias e atravessar páginas consecutivas enviadas. Limites válidos permitem
-recuperar a lista de páginas omitida.
+recuperar a lista de páginas omitida. Uma fronteira compartilhada pode ser
+recuperada com evidência da unidade e limite vizinho conferidos na fonte.
 Se alguma faixa declarar cobertura incompleta, a chamada de consolidação
 leva as pendências e as páginas da fonte necessárias para fechar a revisão.
 As análises distinguem páginas-alvo e contexto. Um pedido isolado por

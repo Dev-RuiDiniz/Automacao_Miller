@@ -85,7 +85,7 @@ flowchart TD
     L -- Não --> X[Registrar erro técnico<br/>Não criar relatório parcial]
     L -- Sim --> M[Guardar Markdown e metadados]
     M --> OR{Workflow e provedor configurados}
-    OR -- Anvisa V8 Luna --> LPAR[Dividir Markdown em duas faixas com sobreposição]
+    OR -- Anvisa V8 Luna --> LPAR[Dividir Markdown em duas faixas por carga com sobreposição]
     LPAR --> LFIRST[Analisar e validar a primeira faixa]
     LFIRST -- Inválida --> X
     LFIRST -- Segunda faixa disponível --> LSECOND[Analisar e validar a segunda faixa]

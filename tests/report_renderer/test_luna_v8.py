@@ -242,11 +242,77 @@ def test_luna_resolve_pagina_e_citacao_por_referencia_na_ficha_e_no_inventario(m
     assert summary in " ".join(" ".join(page.extract_text().split()) for page in pdf.pages)
 
 
+def test_luna_resolve_intervalo_com_linha_vazia_e_paginas_omitidas(monkeypatch):
+    text = source(6).replace("Evento A1\nEvento B1", "Evento A1\n\nEvento B1")
+    calls = []
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data.get("paginas_alvo"))
+        if "partes" in data:
+            part = data["partes"][0]
+            assert part["registros"][0]["ato"]["evidencias"] == [
+                {"pagina": 1, "trecho_literal": "Evento B1\nEvento C1"},
+            ]
+            assert part["reconciliacao_anexos"][0]["paginas"] == [1, 2, 3]
+            return {"sintese": [{"texto": "Evidência conferida.", "ids_eventos": ["ANV8-P1-A"]}]}
+        targets = data["paginas_alvo"]
+        if 1 not in targets:
+            return response(targets)
+        record = full_record(1)
+        record["ato"]["evidencias"] = [{"trecho_ref": {"inicio": "P1-L3", "fim": "P1-L5"}}]
+        result = response(targets, [record])
+        result["reconciliacao_anexos"][0].pop("paginas")
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(text),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 200, result.text
+    assert calls == [[1, 2, 3], [4, 5, 6], None]
+    assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_luna_reconcilia_ficha_sem_vinculo_na_terceira_chamada(monkeypatch, linked):
+    calls = []
+    record = full_record(1)
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data.get("paginas_alvo"))
+        if "partes" in data:
+            assert data["partes"][0]["registros"] == [record]
+            assert data["pendencias"][0]["paginas_alvo"] == [1, 2]
+            supplement = response([1, 2], [record] if linked else [])
+            supplement["registros"] = []
+            return {"complementos": [{"parte": 1, **supplement}],
+                    "sintese": [{"texto": "Ficha consolidada.", "ids_eventos": [record["id"]]}]}
+        targets = data["paginas_alvo"]
+        if 1 not in targets:
+            return response(targets)
+        result = response(targets, [record])
+        result["reconciliacao_anexos"][0]["unidades_fonte"][0]["ids_eventos"] = []
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert calls == [[1, 2], [3, 4], None]
+    if not linked:
+        assert result.status_code == 422
+        assert "consolidação final" in result.json()["detail"]
+        return
+    assert result.status_code == 200, result.text
+    assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+
+
 @pytest.mark.parametrize(("locator", "reason"), [
     ({"inicio": "P8-L2"}, "referencia_evidencia_invalida"),
     ({"inicio": "P1-L3", "fim": "P2-L2"}, "intervalo_evidencia_invalido"),
     ({"inicio": "P1-L4", "fim": "P1-L2"}, "intervalo_evidencia_invalido"),
     ({"inicio": "P2-L2"}, "pagina_fora_do_registro"),
+    ({"inicio": "P1-L1"}, "referencia_evidencia_sem_texto"),
 ])
 def test_luna_rejeita_referencia_de_citacao_invalida(monkeypatch, diagnostics_root, locator, reason):
     def request(messages, *_, **_options):

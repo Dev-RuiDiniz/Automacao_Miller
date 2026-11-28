@@ -1154,6 +1154,11 @@ recupera a página e o trecho literal do Markdown, confere a ordem dos
 limites e as páginas permitidas e valida o resultado antes da síntese.
 Referência inválida interrompe a análise com diagnóstico.
 
+Uma evidência pode atravessar linhas vazias quando o intervalo ainda contém
+texto documental. Se a lista de páginas de um bloco for omitida, o
+renderizador a deriva de limites válidos em ordem, desde que todas as
+páginas do intervalo tenham sido enviadas.
+
 Antes de validar a resposta, o renderizador remove acentos dos sufixos dos
 identificadores de ficha e atualiza os vínculos de evento no inventário e
 na síntese. A página do identificador, os dados e as evidências são
@@ -1175,7 +1180,9 @@ ambas as análises. Quando houver páginas com revisão incompleta, a mesma
 chamada também recebe o Markdown dessas páginas e o contexto necessário para
 fechar a cobertura e o inventário. Se um bloco inicial vier sem estado de
 revisão e declarar pendências válidas, o renderizador o trata como
-pendente para a consolidação. Fichas verificadas são preservadas. Rascunhos
+pendente para a consolidação. Uma ficha com evidência verificada e vínculo
+ausente no inventário é preservada. As páginas necessárias para resolver o
+vínculo passam pela conferência na chamada final. Rascunhos
 com evidência inválida em páginas declaradas pendentes só podem entrar no
 resultado por meio de nova conferência da fonte na consolidação.
 

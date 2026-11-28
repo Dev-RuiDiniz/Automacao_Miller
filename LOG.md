@@ -6871,3 +6871,26 @@ referências a linhas. A validação identificou um intervalo de evidência
 com início em linha vazia do Markdown, sem rótulo na janela enviada. O
 mesmo inventário omitiu a lista de páginas de um bloco com ambos os
 limites declarados.
+
+## 2026-11-28 — Resolve intervalos e reconcilia fichas pela fonte
+
+O renderizador passou a aceitar linhas vazias nas extremidades de
+intervalos que contêm texto documental. Quando o modelo omite as páginas
+do inventário, o intervalo pode ser reconstruído de limites válidos e
+ordenados com todas as páginas já enviadas. Uma ficha com evidência
+verificada e sem vínculo no inventário segue preservada para conferência
+na terceira chamada. O PDF exige a reconciliação final.
+
+A reprodução offline da execução 103 validou 99 páginas da primeira
+faixa, uma ficha e 18 evidências. O vínculo ausente virou pendência de
+consolidação. Os testes sintéticos reproduziram a falha de intervalo e
+verificaram a geração do PDF quando o vínculo é resolvido. A suíte Python
+teve 465 casos aprovados no contêiner. Os 15 contratos que exigiam
+Node.js foram cobertos pelos 32 testes de contrato no host. As duas
+suítes JavaScript e o Compose passaram. O renderizador atualizado ficou
+saudável na stack local em 28/11/2026.
+
+Na execução 105, a primeira análise passou. A segunda respondeu com
+referências ao Markdown, mas uma evidência começava em uma página e
+terminava na seguinte. O renderizador rejeitou o intervalo antes da
+consolidação.

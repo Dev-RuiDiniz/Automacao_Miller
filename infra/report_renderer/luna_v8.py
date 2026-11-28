@@ -142,8 +142,8 @@ def _input(pages, targets, window):
     for number in window:
         document.append(f"## Página {number}")
         for line, content in enumerate(pages[number].splitlines(keepends=True), 1):
+            references[f"P{number}-L{line}"] = (number, line, content.rstrip("\r\n"))
             if any(character.isalnum() for character in content):
-                references[f"P{number}-L{line}"] = (number, line, content.rstrip("\r\n"))
                 document.append(f"[{line}] {content}")
             else:
                 document.append(content)
@@ -253,7 +253,10 @@ def _resolve_evidence_references(result, pages, references):
                                                  "Linhas em ordem e na mesma página.")
             if page not in lines_by_page:
                 lines_by_page[page] = pages[page].splitlines(keepends=True)
-            quote = "".join(lines_by_page[page][first_line - 1:last_line]).rstrip("\r\n")
+            quote = "".join(lines_by_page[page][first_line - 1:last_line]).strip("\r\n")
+            if not any(character.isalnum() for character in quote):
+                raise v.StructureValidationError("referencia_evidencia_sem_texto", path, locator,
+                                                 "Intervalo com texto documental.")
             item.clear()
             item.update(pagina=page, trecho_literal=quote)
 
@@ -270,11 +273,6 @@ def _resolve_inventory_limits(result, references, sent, *, allow_pending=False):
                 and notes and all(isinstance(note, str) and note.strip() for note in notes)):
             block["estado_revisao"] = "pendente"
         path = f"/reconciliacao_anexos/{index}"
-        block_pages = block.get("paginas")
-        if (not isinstance(block_pages, list) or not block_pages
-                or any(type(page) is not int or page not in sent for page in block_pages)):
-            raise v.StructureValidationError("paginas_bloco_invalidas", path + "/paginas", block_pages,
-                                             "Lista de páginas do bloco enviadas nesta faixa.")
         limits = block.get("limites")
         if not isinstance(limits, dict) or set(limits) != {"inicio", "fim"}:
             raise v.StructureValidationError("limites_bloco_invalidos", path + "/limites", limits,
@@ -283,16 +281,24 @@ def _resolve_inventory_limits(result, references, sent, *, allow_pending=False):
         for edge in ("inicio", "fim"):
             reference = limits[edge]
             location = references.get(reference) if isinstance(reference, str) else None
-            if location is None:
+            if location is None or not any(character.isalnum() for character in location[2]):
                 raise v.StructureValidationError("referencia_limite_invalida", path + "/limites/" + edge,
                                                  reference, "Referência de linha numerada e enviada nesta faixa.")
-            if location[0] not in block_pages:
-                raise v.StructureValidationError("referencia_limite_fora_do_bloco", path + "/limites/" + edge,
-                                                 reference, "Referência de uma página do próprio bloco.")
             resolved[edge] = location
         if resolved["inicio"][:2] > resolved["fim"][:2]:
             raise v.StructureValidationError("ordem_limites_invalida", path + "/limites", limits,
                                              "Referência inicial na posição da final ou antes dela.")
+        if "paginas" not in block:
+            block["paginas"] = list(range(resolved["inicio"][0], resolved["fim"][0] + 1))
+        block_pages = block["paginas"]
+        if (not isinstance(block_pages, list) or not block_pages
+                or any(type(page) is not int or page not in sent for page in block_pages)):
+            raise v.StructureValidationError("paginas_bloco_invalidas", path + "/paginas", block_pages,
+                                             "Lista de páginas do bloco enviadas nesta faixa.")
+        for edge, location in resolved.items():
+            if location[0] not in block_pages:
+                raise v.StructureValidationError("referencia_limite_fora_do_bloco", path + "/limites/" + edge,
+                                                 limits[edge], "Referência de uma página do próprio bloco.")
         block["limites"] = {edge: {"pagina": page, "trecho_literal": text}
                             for edge, (page, _line, text) in resolved.items()}
 
@@ -354,6 +360,30 @@ def _discard_unverified_drafts(result, targets, sent, pages):
     result["registros"] = verified
 
 
+def _validate_coverage(result, targets, sent, pages, *, allow_pending):
+    try:
+        return v._validate_block(result, targets, sent, pages, allow_pending=allow_pending)
+    except v.StructureValidationError as exc:
+        issue = exc.diagnostic
+        if (not allow_pending or issue["motivo"] != "ids_inventario_divergentes"
+                or issue["campo"] != "/reconciliacao_anexos"):
+            raise
+
+    linked_ids = set(issue["valor_recebido"])
+    records = result["registros"]
+    linked = [record for record in records if record["id"] in linked_ids]
+    unlinked = [record for record in records if record["id"] not in linked_ids]
+    reviewed, _, inventory, count = v._validate_block(
+        dict(result, registros=linked), targets, sent, pages, allow_pending=True,
+    )
+    _, unlinked_count = v._validate_records(unlinked, targets, sent, pages, allow_pending_review=True)
+    pending = {_record_page(record) for record in unlinked}
+    for row in reviewed:
+        if row["pagina"] in pending and row["estado"] != "pendente":
+            row.update(estado="pendente", observacao="Vínculo da ficha com o inventário pendente.")
+    return reviewed, records, inventory, count + unlinked_count
+
+
 def _validate_part(result, targets, sent, pages, references, *, allow_pending=False):
     restored = _restore_literal_evidence(result, pages, sent)
     _normalize_event_ids(restored)
@@ -361,7 +391,7 @@ def _validate_part(result, targets, sent, pages, references, *, allow_pending=Fa
     _resolve_inventory_limits(restored, references, sent, allow_pending=allow_pending)
     if allow_pending:
         _discard_unverified_drafts(restored, targets, sent, pages)
-    checked = v._validate_block(restored, targets, sent, pages, allow_pending=allow_pending)
+    checked = _validate_coverage(restored, targets, sent, pages, allow_pending=allow_pending)
     for index, row in enumerate(checked[0]):
         if len(row["observacao"]) > OBSERVATION_LIMIT:
             raise v.StructureValidationError("observacao_extensa", f"/paginas/{index}/observacao",

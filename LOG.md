@@ -7045,3 +7045,26 @@ Os 73 testes de Luna e balanceamento, a suíte completa com 498 aprovações
 e os 32 contratos no host passaram. O renderizador corrigido ficou
 saudável, a OpenAI respondeu HTTP 200 na consulta de metadados e a
 execução real 121 começou pelo Markdown salvo.
+
+A execução 121 completou as três chamadas via API direta. A terceira
+recebeu 60 páginas-alvo da primeira parte e 38 da segunda. A resposta
+omitiu a primeira parte e manteve pendentes as 38 páginas da segunda.
+A validação rejeitou os complementos incompletos antes do PDF. A API
+registrou na terceira chamada 36.146 tokens de saída, dos quais 20.678
+de raciocínio. A saída ficou abaixo dos 96.000 tokens configurados.
+
+As análises densas passaram a usar `xhigh`, já confirmado na API direta
+para a consolidação. Um teste fictício com `max` na mesma rota recebeu
+HTTP 400 para `reasoning_effort`, por isso o modo mantém `xhigh`. A
+instrução inicial pede que a revisão do inventário acompanhe a leitura
+de cada bloco. A terceira chamada pede um complemento para cada parte
+pendente antes da síntese.
+
+O índice literal passou a usar a página como chave e listas ordenadas de
+linhas e identificadores. Isso preserva as ocorrências repetidas e o
+contexto. Na reprodução do corpo da consolidação 121, a projeção reduziu
+o JSON de 1.568.457 para 1.475.183 bytes sem modificar o Markdown.
+
+Os 75 testes de Luna e balanceamento e a suíte Python com 500
+aprovações passaram. A nova imagem ficou saudável e o acesso direto ao
+modelo respondeu HTTP 200 antes de iniciar a execução real 123.

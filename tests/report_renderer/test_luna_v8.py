@@ -47,8 +47,34 @@ def _client(monkeypatch, model=None, provider="openrouter"):
     return TestClient(app)
 
 
+def test_luna_indice_compacto_reconstroi_ocorrencias_e_escopos():
+    first = "11111.222222/2026-01"
+    second = "33333.444444/2026-02"
+    pages = {
+        1: f"\nContexto {second}, {first}, {second}\n\nContinuação {first}\n",
+        2: f"\nAlvo {first} e {second}\n",
+        3: "\nPágina sem identificadores\n",
+        4: f"\nFora da janela {first}\n",
+    }
+    data, references = luna._input(pages, [2, 3], [1, 2, 3])
+    body = json.loads(v._json(data))
+    expanded = [{"pagina": int(page), "linha": line, "identificadores": identifiers,
+                 "alvo": int(page) in body["paginas_alvo"]}
+                for page, lines in body["indice_ocorrencias_literais"].items()
+                for line, *identifiers in lines]
+    assert expanded == [
+        {"pagina": 1, "linha": 2, "identificadores": [second, first, second], "alvo": False},
+        {"pagina": 1, "linha": 4, "identificadores": [first], "alvo": False},
+        {"pagina": 2, "linha": 2, "identificadores": [first, second], "alvo": True},
+    ]
+    assert body["paginas_contexto"] == [1]
+    assert references["P1-L4"] == (1, 4, f"Continuação {first}")
+    assert f"[4] Continuação {first}" in body["markdown_documental"]
+
+
 @pytest.mark.parametrize(("provider", "large", "completion", "effort", "limit"), [
-    ("openai", True, False, "high", 96000),
+    ("openai", True, False, "xhigh", 96000),
+    ("openai", True, True, "xhigh", 96000),
     ("openai", False, True, "xhigh", 96000),
     ("openai", False, False, "medium", 48000),
     ("openrouter", True, False, "medium", 48000),
@@ -243,8 +269,8 @@ def test_luna_analisa_em_ordem_e_renderiza_sintese_com_evidencias_de_fronteira(m
             start = targets[-1] if targets[0] == 1 else targets[0]
             other = 5 if start == 4 else 4
             assert f"## Página {other}\n[2] Evento A{other}" in data["markdown_documental"]
-            assert any(item["pagina"] == 4 and item["alvo"] == (start == 4)
-                       for item in data["indice_ocorrencias_literais"])
+            assert data["indice_ocorrencias_literais"]["4"] == [[2, "25351.004110/2026-19"]]
+            assert (4 in data["paginas_alvo"]) == (start == 4)
             record = full_record(start)
             record["paginas_origem"] = [4, 5]
             record["ressalvas"] = [{"pagina": other, "trecho_literal": f"Evento B{other}\nEvento C{other}"}]

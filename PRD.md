@@ -1142,7 +1142,8 @@ por página para equilibrar a carga. A página de início da unidade
 determina a parte responsável pela ficha. O renderizador aguarda e valida a
 resposta da primeira análise antes de enviar a segunda faixa. Para um documento
 de uma página, há apenas uma faixa de análise. O índice de ocorrências literais
-orienta a leitura sem decidir pertinência ou situação regulatória.
+agrupa os identificadores por página e linha, preservando inclusive repetições.
+Ele orienta a leitura sem decidir pertinência ou situação regulatória.
 
 Cada análise recebe a lista de páginas-alvo, páginas enviadas e páginas de
 contexto. Se a resposta contiver apenas um pedido por páginas já enviadas,
@@ -1211,8 +1212,7 @@ verificação. A conferência dos IDs confirma o vínculo com as fichas, e a
 interpretação permanece sujeita à conferência humana.
 
 Na API direta da OpenAI, as análises densas e a consolidação com pendências
-dispõem de esforço e limite de saída maiores. A consolidação com pendências
-usa esforço maior que as análises iniciais densas. As métricas disponíveis
+dispõem de esforço e limite de saída maiores. As métricas disponíveis
 ficam registradas na cobertura ou no diagnóstico privado.
 As chamadas diretas mais pesadas podem esperar até 600 segundos cada,
 limitadas ao tempo restante do prazo total configurado. Se houver falha

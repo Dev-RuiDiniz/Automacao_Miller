@@ -6918,3 +6918,20 @@ da falha. A execução 109 repetiu o despacho autorizado do Markdown salvo.
 Ela passou pela primeira análise. Na segunda, uma ficha informou no
 identificador uma página diferente da única página declarada e evidenciada.
 A execução encerrou antes da consolidação.
+
+## 2026-11-28 — Alinha o identificador à única página comprovada da ficha
+
+O renderizador corrige a página do identificador apenas quando existe
+uma única origem declarada, todas as evidências apontam para essa página
+e ambas as páginas pertencem à faixa-alvo. Os vínculos do inventário e
+da síntese acompanham a correção. Colisões e casos ambíguos são rejeitados.
+
+O teste sintético reproduziu a falha antes da mudança e passou com um
+PDF e três chamadas depois. A reprodução da resposta preservada da
+execução 109 aceitou as 99 páginas da segunda faixa, com 20 fichas e
+126 evidências. A chamada final ainda teria de reconciliar o inventário.
+A suíte Python teve 471 casos aprovados no contêiner. Os contratos que
+exigiam Node.js foram cobertos pelos 32 testes no host. As duas suítes
+JavaScript e o Compose passaram. O renderizador corrigido está saudável
+na stack local. A execução 109 permanece como a última tentativa real
+observada nesta validação, sem PDF final.

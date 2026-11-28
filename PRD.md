@@ -1161,9 +1161,11 @@ páginas do intervalo tenham sido enviadas.
 
 Antes de validar a resposta, o renderizador remove acentos dos sufixos dos
 identificadores de ficha e atualiza os vínculos de evento no inventário e
-na síntese. A página do identificador, os dados e as evidências são
-preservados. Uma colisão entre identificadores distintos interrompe a
-tentativa com diagnóstico.
+na síntese. A página do identificador só é corrigida quando diverge da
+única origem declarada, todas as evidências apontam para essa origem e
+ambas as páginas pertencem à faixa-alvo. Os dados e as evidências seguem
+pela validação literal. Colisão ou vínculo ambíguo interrompe a tentativa
+com diagnóstico.
 
 Quando uma resposta traz o texto da citação, o renderizador pode recuperá-lo
 da página indicada se a diferença for apenas de espaços, tabulações ou

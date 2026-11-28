@@ -349,8 +349,30 @@ def _canonical_event_id(identifier):
     return prefix + suffix if re.fullmatch(r"[A-Za-z0-9-]+", suffix) else identifier
 
 
-def _normalize_event_ids(result):
+def _event_id_with_evidenced_page(record, identifier, targets):
+    match = re.fullmatch(r"ANV8-P([1-9][0-9]*)-([A-Za-z0-9-]+)", identifier)
+    origins = record.get("paginas_origem")
+    if (not match or not isinstance(origins, list) or len(origins) != 1
+            or type(origins[0]) is not int or origins[0] not in targets):
+        return identifier
+    id_page = int(match[1])
+    origin = origins[0]
+    if id_page == origin or id_page not in targets:
+        return identifier
+    citations = [item for item in v._walk(record) if {"pagina", "trecho_literal"} <= item.keys()]
+    if citations and all(type(item["pagina"]) is int and item["pagina"] == origin for item in citations):
+        return f"ANV8-P{origin}-{match[2]}"
+    return identifier
+
+
+def _remap_event_id(identifier, aliases):
+    canonical = _canonical_event_id(identifier)
+    return aliases.get(canonical, canonical) if isinstance(canonical, str) else canonical
+
+
+def _normalize_event_ids(result, targets):
     originals = {}
+    aliases = {}
     records = result.get("registros")
     if isinstance(records, list):
         for index, record in enumerate(records):
@@ -358,14 +380,22 @@ def _normalize_event_ids(result):
             if not isinstance(identifier, str):
                 continue
             canonical = _canonical_event_id(identifier)
-            if originals.get(canonical, identifier) != identifier:
+            resolved = _event_id_with_evidenced_page(record, canonical, targets)
+            if (originals.get(resolved, identifier) != identifier
+                    or aliases.get(canonical, resolved) != resolved):
                 raise v.StructureValidationError("id_colisao_normalizacao", f"/registros/{index}/id", identifier,
-                                                 "Identificadores distintos após remover acentos dos sufixos.")
-            originals[canonical] = identifier
-            record["id"] = canonical
+                                                 "Identificadores e vínculos únicos após normalização.")
+            originals[resolved] = identifier
+            aliases[canonical] = resolved
+            record["id"] = resolved
+    for canonical, resolved in aliases.items():
+        if canonical != resolved and canonical in originals:
+            raise v.StructureValidationError("id_colisao_normalizacao", "/registros", canonical,
+                                             "Identificadores originais e corrigidos sem vínculos ambíguos.")
     for item in v._walk(result):
         if isinstance(item.get("ids_eventos"), list):
-            item["ids_eventos"] = [_canonical_event_id(identifier) for identifier in item["ids_eventos"]]
+            item["ids_eventos"] = [_remap_event_id(identifier, aliases) for identifier in item["ids_eventos"]]
+    return aliases
 
 
 def _discard_unverified_drafts(result, targets, sent, pages):
@@ -416,10 +446,10 @@ def _validate_coverage(result, targets, sent, pages, *, allow_pending):
     return reviewed, records, inventory, count + unlinked_count
 
 
-def _validate_part(result, targets, sent, pages, references, *, allow_pending=False):
+def _validate_part(result, targets, sent, pages, references, *, allow_pending=False, event_aliases=None):
     restored = _restore_literal_evidence(result, pages, sent)
-    _normalize_event_ids(restored)
     _resolve_evidence_references(restored, pages, references, sent)
+    aliases = _normalize_event_ids(restored, set(targets))
     _resolve_inventory_limits(restored, references, sent, allow_pending=allow_pending)
     if allow_pending:
         _discard_unverified_drafts(restored, targets, sent, pages)
@@ -428,6 +458,8 @@ def _validate_part(result, targets, sent, pages, references, *, allow_pending=Fa
         if len(row["observacao"]) > OBSERVATION_LIMIT:
             raise v.StructureValidationError("observacao_extensa", f"/paginas/{index}/observacao",
                                              row["observacao"], f"Até {OBSERVATION_LIMIT} caracteres.")
+    if event_aliases is not None:
+        event_aliases.update(aliases)
     return checked
 
 
@@ -511,7 +543,7 @@ def _plan_completion(part, number, targets, pages):
     return _Completion(source, references, preserved)
 
 
-def _complete_part(part, targets, pages, work, supplement):
+def _complete_part(part, targets, pages, work, supplement, event_aliases):
     reviewed, records, _, _ = part
     if not isinstance(supplement.get("registros"), list):
         raise v.StructureValidationError("lista_obrigatoria", "/complementos/registros",
@@ -522,6 +554,7 @@ def _complete_part(part, targets, pages, work, supplement):
     prepared = dict(supplement, registros=previous + supplement["registros"])
     rows, additions, inventory, _ = _validate_part(
         prepared, work.source["paginas_alvo"], set(work.source["paginas_enviadas"]), pages, work.references,
+        event_aliases=event_aliases,
     )
     updated_pages = {row["pagina"]: row for row in rows}
     merged = {
@@ -554,10 +587,12 @@ def _apply_completions(parts, ranges, pages, work, supplements):
         raise v.StructureValidationError("complementos_invalidos", "/complementos", supplements,
                                          {"partes_pendentes": sorted(work)})
     completed = list(parts)
+    aliases = {}
     for item in supplements:
         number = item["parte"]
-        completed[number - 1] = _complete_part(parts[number - 1], ranges[number - 1], pages, work[number], item)
-    return completed
+        completed[number - 1] = _complete_part(parts[number - 1], ranges[number - 1], pages, work[number], item,
+                                               aliases)
+    return completed, aliases
 
 
 def _consolidate(parts, ranges, pages, base, request, diagnose):
@@ -584,8 +619,9 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
             data["pendencias"] = [completion.source for completion in work.values()]
             messages = [base[0], base[-1], {"role": "system", "content": COMPLETION_INSTRUCTIONS}]
         result = request([*messages, {"role": "user", "content": v._json(data).decode()}], schema)
+        aliases = {}
         if work:
-            parts = _apply_completions(parts, ranges, pages, work, result.get("complementos"))
+            parts, aliases = _apply_completions(parts, ranges, pages, work, result.get("complementos"))
         eligible = _eligible_records(parts)
         min_items = int(bool(eligible))
         max_items = SUMMARY_ITEMS if eligible else 0
@@ -601,7 +637,7 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
                                                  f"Texto não vazio de até {SUMMARY_ITEM_LIMIT} caracteres.")
             refs = entry.get("ids_eventos")
             if isinstance(refs, list):
-                refs = [_canonical_event_id(identifier) for identifier in refs]
+                refs = [_remap_event_id(identifier, aliases) for identifier in refs]
             if (not isinstance(refs, list) or not 1 <= len(refs) <= SUMMARY_REFERENCES
                     or any(not isinstance(ref, str) or ref not in eligible for ref in refs) or len(set(refs)) != len(refs)):
                 raise v.StructureValidationError("referencias_sintese_invalidas", f"{path}/ids_eventos", refs,

@@ -432,18 +432,53 @@ def test_luna_normaliza_id_e_vinculos_sem_alterar_evidencia(monkeypatch, page_co
         assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
 
 
-def test_luna_rejeita_colisao_ao_normalizar_identificadores(monkeypatch, diagnostics_root):
+@pytest.mark.parametrize("wrong_page", [False, True])
+def test_luna_rejeita_colisao_ao_normalizar_identificadores(monkeypatch, diagnostics_root, wrong_page):
     def request(messages, *_, **_options):
         targets = json.loads(messages[-1]["content"])["paginas_alvo"]
+        if wrong_page:
+            return response(targets, [{**full_record(2), "id": "ANV8-P1-A"}, full_record(2)])
         return response(targets, [{**full_record(1), "id": "ANV8-P1-CAFÉ"},
                                   {**full_record(1), "id": "ANV8-P1-CAFE"}])
 
     monkeypatch.setattr(luna, "_request", request)
-    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
                                      headers={"X-Internal-Token": "token-sintetico"})
     assert result.status_code == 422
     path, = diagnostics_root.rglob("ANV8D-*.json")
     assert json.loads(path.read_text())["falha"]["motivo"] == "id_colisao_normalizacao"
+
+
+@pytest.mark.parametrize("origins", [[2], [2, 3]])
+def test_luna_corrige_pagina_do_id_somente_com_origem_unica_evidenciada(monkeypatch, diagnostics_root, origins):
+    calls = []
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data.get("paginas_alvo"))
+        if "partes" in data:
+            part = data["partes"][0]
+            assert [record["id"] for record in part["registros"]] == ["ANV8-P2-A"]
+            assert part["reconciliacao_anexos"][0]["unidades_fonte"][0]["ids_eventos"] == ["ANV8-P2-A"]
+            return {"sintese": [{"texto": "Ficha consolidada.", "ids_eventos": ["ANV8-P2-A"]}]}
+        targets = data["paginas_alvo"]
+        if 1 not in targets:
+            return response(targets)
+        record = full_record(2)
+        record.update(id="ANV8-P1-A", paginas_origem=origins)
+        return response(targets, [record])
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(6)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    if len(origins) > 1:
+        assert result.status_code == 422 and calls == [[1, 2, 3]]
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        assert json.loads(path.read_text())["falha"]["motivo"] == "pagina_id_ausente_origem"
+        return
+    assert result.status_code == 200, result.text
+    assert calls == [[1, 2, 3], [4, 5, 6], None]
+    assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
 
 
 def test_luna_nao_presume_revisao_de_inventario_sem_estado_nem_pendencias(monkeypatch, diagnostics_root):
@@ -556,7 +591,7 @@ def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagno
         assert "## Página 114\n[2] Evento A114" in work["markdown_documental"]
         assert "## Página 100\n" not in work["markdown_documental"]
         assert data["partes"][1]["registros"] == [full_record(114)]
-        supplement = response(pending, [full_record(114), full_record(167)])
+        supplement = response(pending, [full_record(114), {**full_record(167), "id": "ANV8-P166-A"}])
         supplement["registros"][-1]["ato"]["evidencias"] = [{"trecho_ref": {"inicio": "P167-L2"}}]
         if completion != "ficha_preservada_duplicada":
             supplement["registros"].pop(0)
@@ -564,7 +599,7 @@ def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagno
             supplement["paginas"][0]["estado"] = "pendente"
         return {
             "complementos": [{"parte": 2, **supplement}],
-            "sintese": [{"texto": summary, "ids_eventos": ["ANV8-P1-A", "ANV8-P114-A", "ANV8-P167-A"]}],
+            "sintese": [{"texto": summary, "ids_eventos": ["ANV8-P1-A", "ANV8-P114-A", "ANV8-P166-A"]}],
         }
 
     monkeypatch.setattr(luna, "_request", request)
@@ -590,6 +625,7 @@ def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagno
         assert all(row["estado"] == "analisada" for row in coverage["paginas"])
         assert all(block["estado_revisao"] == "revisada" for block in coverage["reconciliacao_anexos"])
         assert coverage["totais_por_destino"] == {"incluido": 3}
+        assert coverage["sintese"][0]["ids_eventos"] == ["ANV8-P1-A", "ANV8-P114-A", "ANV8-P167-A"]
         assert (bundle.read("relatorio_anvisa_v8.pdf") == base64.b64decode(result.json()["report_pdf_base64"]))
         pdf = PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf")))
         assert summary in " ".join(" ".join(page.extract_text().split()) for page in pdf.pages)

@@ -55,8 +55,9 @@ O complemento de desenvolvimento aceita `OPENAI_API_KEY` para chamar o
 `gpt-6-luna` direto. Um teste na stack local recebeu a primeira resposta da
 OpenAI e parou na validação de citações com quebras de linha. O renderizador
 agora recupera o trecho original da página quando existe uma única versão
-literal e a diferença é só de espaçamento. Os limites dos blocos do inventário
-usam referências a linhas numeradas para vincular página e trecho à fonte.
+literal e a diferença é só de espaçamento. As evidências das fichas e do
+inventário usam referências a linhas numeradas para vincular página e trecho
+à fonte, incluindo os limites dos blocos.
 Se alguma faixa declarar cobertura incompleta, a chamada de consolidação
 leva as pendências e as páginas da fonte necessárias para fechar a revisão.
 O teste sintético no renderizador com a API direta confirmou três chamadas e

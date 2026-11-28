@@ -6799,3 +6799,26 @@ A suíte Python teve 446 casos aprovados em contêiner. Os 15 contratos que
 exigiam Node.js foram cobertos pelos 32 testes de contrato no host. As duas
 suítes JavaScript e a validação do Compose passaram. A nova imagem ficou
 saudável na stack local e o protocolo original foi preservado.
+
+## 2026-11-28 — Recupera as citações das fichas por referências à fonte
+
+Na execução local 95, o Luna indicou a página 36 para uma citação que aparece
+nas páginas 35 e 39 da faixa enviada. O diagnóstico da primeira parte
+registrou seis evidências sem correspondência literal depois da recuperação
+de espaçamento. As 99 páginas da faixa estavam declaradas analisadas.
+
+As evidências das fichas e do inventário seguem o formato de referências
+às linhas numeradas, também aceitando intervalos na mesma página. O
+renderizador recupera os trechos integrais do Markdown e confere a página
+permitida para cada evidência. O formato V8 persistido conserva página e
+citação literal, incluindo os complementos da consolidação.
+
+O teste sintético com texto repetido em duas páginas reproduziu o HTTP 422
+antes da mudança e gerou um PDF após a correção, com duas análises em
+sequência e síntese na terceira chamada. A suíte Python teve 451 casos
+aprovados em contêiner. Os 15 contratos que exigiam Node.js foram cobertos
+pelos 32 testes de contrato no host. As duas suítes JavaScript e o Compose
+passaram. O renderizador atualizado ficou saudável na stack local em
+28/11/2026. O teste com duas páginas fictícias na API direta da OpenAI
+registrou 13 citações por referência nas duas análises, três chamadas em
+sequência e a abertura do PDF único.

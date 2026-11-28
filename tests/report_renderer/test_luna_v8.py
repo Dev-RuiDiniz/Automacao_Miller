@@ -201,6 +201,70 @@ def test_luna_rejeita_limites_sem_referencia_valida(monkeypatch, diagnostics_roo
     assert diagnostic["resposta_rejeitada"]["reconciliacao_anexos"][0]["limites"] == limits
 
 
+def test_luna_resolve_pagina_e_citacao_por_referencia_na_ficha_e_no_inventario(monkeypatch):
+    # O mesmo texto aparece nas páginas 2 e 3, mas o modelo seleciona a página 2.
+    text = source(4).replace("Evento B3\nEvento C3", "Evento B2\nEvento C2")
+    calls = []
+    expected = {"pagina": 2, "trecho_literal": "Evento B2\nEvento C2"}
+    summary = "A síntese está ancorada na fonte."
+
+    def request(messages, *_, **options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data)
+        if "partes" in data:
+            first = data["partes"][0]
+            assert first["registros"][0]["ato"]["evidencias"] == [expected]
+            assert first["reconciliacao_anexos"][0]["unidades_fonte"][0]["evidencias"] == [expected]
+            return {"sintese": [{"texto": summary, "ids_eventos": ["ANV8-P1-A"]}]}
+        targets = data["paginas_alvo"]
+        if targets[0] == 3:
+            return response(targets)
+        item = full_record(1)
+        item["paginas_origem"] = [1, 2, 3]
+        full = options["schema"]["properties"]["registros"]["items"]["anyOf"][0]
+        fields = full["properties"]["ato"]["properties"]["evidencias"]["items"]["properties"]
+        if "trecho_ref" in fields:
+            evidence = {"trecho_ref": {"inicio": "P2-L3", "fim": "P2-L4"}}
+        else:
+            evidence = {**expected, "pagina": 1}
+        item["ato"]["evidencias"] = [evidence]
+        result = response(targets, [item])
+        result["reconciliacao_anexos"][0]["unidades_fonte"][0]["evidencias"] = [evidence]
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch, provider="openai").post(
+        "/v1/analyze-anvisa-v8", json=_payload(text), headers={"X-Internal-Token": "token-sintetico"},
+    )
+    assert result.status_code == 200, result.text
+    assert [call.get("paginas_alvo") for call in calls] == [[1, 2], [3, 4], None]
+    pdf = PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"])))
+    assert summary in " ".join(" ".join(page.extract_text().split()) for page in pdf.pages)
+
+
+@pytest.mark.parametrize(("locator", "reason"), [
+    ({"inicio": "P8-L2"}, "referencia_evidencia_invalida"),
+    ({"inicio": "P1-L3", "fim": "P2-L2"}, "intervalo_evidencia_invalido"),
+    ({"inicio": "P1-L4", "fim": "P1-L2"}, "intervalo_evidencia_invalido"),
+    ({"inicio": "P2-L2"}, "pagina_fora_do_registro"),
+])
+def test_luna_rejeita_referencia_de_citacao_invalida(monkeypatch, diagnostics_root, locator, reason):
+    def request(messages, *_, **_options):
+        targets = json.loads(messages[-1]["content"])["paginas_alvo"]
+        item = full_record(1)
+        item["ato"]["evidencias"] = [{"trecho_ref": locator}]
+        return response(targets, [item])
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 422
+    path, = diagnostics_root.rglob("ANV8D-*.json")
+    diagnostic = json.loads(path.read_text())
+    assert diagnostic["falha"]["motivo"] == reason
+    assert diagnostic["resposta_rejeitada"]["registros"][0]["ato"]["evidencias"] == [{"trecho_ref": locator}]
+
+
 def test_luna_rejeita_sintese_com_referencia_nao_validada(monkeypatch):
     def request(messages, *_, **_options):
         data = json.loads(messages[-1]["content"])
@@ -254,6 +318,7 @@ def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagno
         assert "## Página 100\n" not in work["markdown_documental"]
         assert data["partes"][1]["registros"] == [full_record(114)]
         supplement = response(pending, [full_record(114), full_record(167)])
+        supplement["registros"][-1]["ato"]["evidencias"] = [{"trecho_ref": {"inicio": "P167-L2"}}]
         if completion != "ficha_preservada_duplicada":
             supplement["registros"].pop(0)
         if completion == "cobertura_pendente":

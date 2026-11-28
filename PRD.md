@@ -1211,6 +1211,11 @@ Se uma ficha inicial tiver páginas de origem incompatíveis com suas
 citações numeradas, ela também pode ser encaminhada para essa conferência
 quando todas as citações couberem no trecho de uma única unidade vinculada
 do inventário pendente. A página de início continua sujeita à revisão.
+Se a página do ID de uma ficha pendente estiver fora das origens declaradas,
+o rascunho também pode seguir para revisão. Isso exige que a página do ID
+e as origens já estejam pendentes e que evidências numeradas e um vínculo
+único no inventário comprovem as origens. O renderizador não atribui
+uma página inicial ao rascunho.
 
 A cobertura integral e os complementos passam pela validação antes da geração
 do PDF. Lacunas técnicas remanescentes interrompem a tentativa. A síntese

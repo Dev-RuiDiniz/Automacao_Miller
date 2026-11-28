@@ -671,6 +671,73 @@ def test_luna_encaminha_ficha_com_origem_inconsistente_em_unidade_pendente(
         assert json.loads(path.read_text())["falha"]["motivo"] == diagnostic
 
 
+@pytest.mark.parametrize("case", ["pendente_comprovado", "origem_analisada", "inventario_revisado",
+                                 "unidade_revisada", "vinculo_ambiguo", "id_duplicado",
+                                 "citacao_invalida", "complemento_invalido"])
+def test_luna_reabre_rascunho_pendente_sem_promover_pagina_do_id(monkeypatch, diagnostics_root, case):
+    calls = []
+    draft = full_record(3, pending=True)
+    draft.update(id="ANV8-P2-A", destino="pendente", paginas_origem=[3, 4])
+    draft["ato"]["evidencias"] = [
+        {"trecho_ref": {"inicio": "P3-L2"}},
+        {"trecho_ref": {"inicio": "P4-L2"}} if case != "citacao_invalida"
+        else {"pagina": 4, "trecho_literal": "Texto ausente da fonte."},
+    ]
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == [5, 6, 7, 8]:
+            return response(targets)
+        if targets is None:
+            work, = data["pendencias"]
+            assert work["paginas_alvo"] == [2, 3, 4]
+            first = data["partes"][0]
+            assert first["registros"] == []
+            assert first["reconciliacao_anexos"][0]["unidades_fonte"][0]["ids_eventos"] == ["ANV8-P2-A"]
+            record = draft if case == "complemento_invalido" else full_record(3)
+            return {"complementos": [dict(response([2, 3, 4], [record]), parte=1)],
+                    "sintese": [{"texto": "Evento conferido na fonte.", "ids_eventos": [record["id"]]}]}
+
+        records = [draft, full_record(2)] if case == "id_duplicado" else [draft]
+        result = response(targets, records)
+        for row in result["paginas"]:
+            if row["pagina"] in {2, 3, 4} and not (case == "origem_analisada" and row["pagina"] == 4):
+                row["estado"] = "pendente"
+        block = response([3, 4], [draft])["reconciliacao_anexos"][0]
+        block.update(estado_revisao="pendente", pendencias=["Conferir o início da unidade."],
+                     unidades_fonte=[{
+                         "ids_eventos": [draft["id"]], "paginas_origem": [3, 4],
+                         "destino": "incluido" if case == "unidade_revisada" else "pendente",
+                         "evidencias": [{"trecho_ref": {"inicio": "P3-L3", "fim": "P4-L2"}}],
+                     }])
+        if case == "inventario_revisado":
+            block.update(estado_revisao="revisada", pendencias=[])
+        if case == "vinculo_ambiguo":
+            block["unidades_fonte"].append(dict(block["unidades_fonte"][0]))
+        result["reconciliacao_anexos"] = [block]
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(8)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    if case in {"pendente_comprovado", "complemento_invalido"}:
+        assert calls == [[1, 2, 3, 4], [5, 6, 7, 8], None]
+    else:
+        assert calls == [[1, 2, 3, 4]]
+    if case == "pendente_comprovado":
+        assert result.status_code == 200, result.text
+        with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+            assert json.loads(bundle.read("dados_anvisa_v8.jsonl"))["id"] == "ANV8-P3-A"
+            assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
+    else:
+        assert result.status_code == 422
+        assert "report_pdf_base64" not in result.json()
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        assert json.loads(path.read_text())["falha"]["motivo"] == "pagina_id_ausente_origem"
+
+
 def test_luna_resolve_pagina_e_citacao_por_referencia_na_ficha_e_no_inventario(monkeypatch):
     # O mesmo texto aparece nas páginas 2 e 3, mas o modelo seleciona a página 2.
     text = source(4).replace("Evento B3\nEvento C3", "Evento B2\nEvento C2")

@@ -40,6 +40,7 @@ O Markdown contém todas as paginas_enviadas. As paginas_contexto também estão
 no texto e podem fundamentar evidências. Declare a cobertura em ordem somente
 para paginas_alvo e atribua cada ficha à página-alvo de início da unidade.
 Use IDs no formato ANV8-P<numero>-<sufixo>, únicos nesta faixa.
+A página que consta no ID deve estar na lista paginas_origem da ficha.
 Leia integralmente as páginas-alvo, inclusive exclusões. Se houver uma lacuna
 técnica, mantenha as páginas afetadas como pendentes e devolva as fichas e o
 inventário que conseguiu conferir. A consolidação tratará as pendências.
@@ -566,14 +567,10 @@ def _normalize_event_ids(result, targets):
     return aliases
 
 
-def _pending_unit_scope(result, raw, record_index, identifier, scope, targets, references):
-    inventory = result.get("reconciliacao_anexos")
-    raw_records = raw["registros"]
-    if (not isinstance(inventory, list) or not scope <= targets
-            or len(raw_records) != len(result["registros"])):
-        return set()
-
-    links = []
+def _unique_inventory_link(inventory, identifier):
+    if not isinstance(inventory, list):
+        return None
+    link = None
     for block_index, block in enumerate(inventory):
         units = block.get("unidades_fonte") if isinstance(block, dict) else None
         if not isinstance(units, list):
@@ -581,13 +578,23 @@ def _pending_unit_scope(result, raw, record_index, identifier, scope, targets, r
         for unit_index, unit in enumerate(units):
             ids = unit.get("ids_eventos") if isinstance(unit, dict) else None
             if isinstance(ids, list) and identifier in ids:
-                links.append((block_index, unit_index, ids))
-    if len(links) != 1:
-        return set()
+                if link is not None or ids != [identifier]:
+                    return None
+                link = block_index, unit_index
+    return link
 
-    block_index, unit_index, ids = links[0]
+
+def _pending_unit_scope(result, raw, record_index, identifier, scope, targets, references):
+    inventory = result.get("reconciliacao_anexos")
+    raw_records = raw["registros"]
+    if not scope <= targets or len(raw_records) != len(result["registros"]):
+        return set()
+    link = _unique_inventory_link(inventory, identifier)
+    if link is None:
+        return set()
+    block_index, unit_index = link
     block = inventory[block_index]
-    if (ids != [identifier] or not scope <= set(block["paginas"])
+    if (not scope <= set(block["paginas"])
             or not (block.get("estado_revisao") == "pendente" or block.get("pendencias"))):
         return set()
 
@@ -749,6 +756,39 @@ def _quarantine_pending_references(result, targets, sent, references):
                 reconciliacao_anexos=[block for i, block in enumerate(inventory) if i not in dropped_blocks]), notices
 
 
+def _evidenced_pages(node):
+    return {item["pagina"] for item in v._walk(node) if {"pagina", "trecho_literal"} <= item.keys()
+            and type(item["pagina"]) is int}
+
+
+def _has_pending_origin_proof(result, record, page_id, evidenced, pending, pages):
+    origins = record["paginas_origem"]
+    review = record.get("conferencia_integridade")
+    if (record.get("destino") != "pendente" or not isinstance(review, dict) or review.get("estado") != "pendente"
+            or not evidenced or evidenced != set(origins) or not evidenced.union({page_id}) <= pending):
+        return False
+    identifier = record["id"]
+    if sum(isinstance(item, dict) and item.get("id") == identifier for item in result["registros"]) != 1:
+        return False
+    inventory = result.get("reconciliacao_anexos")
+    link = _unique_inventory_link(inventory, identifier)
+    if link is None:
+        return False
+    block_index, unit_index = link
+    block = inventory[block_index]
+    unit = block["unidades_fonte"][unit_index]
+    if (block.get("estado_revisao") != "pendente" or not evidenced <= set(block["paginas"])
+            or unit.get("destino") != "pendente" or unit.get("paginas_origem") != origins
+            or _evidenced_pages(unit) != evidenced):
+        return False
+    try:
+        v._evidence(record, pages, evidenced)
+        v._evidence(unit, pages, evidenced)
+    except v.EvidenceValidationError:
+        return False
+    return True
+
+
 def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
     rows, records = result.get("paginas"), result.get("registros")
     if not isinstance(rows, list) or not isinstance(records, list):
@@ -765,8 +805,7 @@ def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
             continue
         page_id = int(match[1])
         origins = record.get("paginas_origem")
-        evidenced = {item["pagina"] for item in v._walk(record) if {"pagina", "trecho_literal"} <= item.keys()
-                     and type(item["pagina"]) is int}
+        evidenced = _evidenced_pages(record)
         outside = isinstance(origins, list) and any(page not in origins for page in evidenced)
         if page_id in pending or outside:
             try:
@@ -780,8 +819,10 @@ def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
                     if scope:
                         deferred_pages.update(scope)
                         continue
-            except v.StructureValidationError:
-                pass  # A validação do bloco registra a estrutura com o caminho original.
+            except v.StructureValidationError as exc:
+                if (exc.diagnostic["motivo"] == "pagina_id_ausente_origem"
+                        and _has_pending_origin_proof(result, record, page_id, evidenced, pending, pages)):
+                    continue  # O identificador permanece reservado e a fonte volta à consolidação.
         verified.append(record)
     result["registros"] = verified
     for row in rows:

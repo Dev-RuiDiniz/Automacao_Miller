@@ -7107,3 +7107,21 @@ O replay da execução 125 continuou rejeitando corretamente o inventário
 ausente. Os 92 testes de Luna e balanceamento e a suíte completa com
 517 aprovações passaram. O renderizador ficou saudável e a execução
 real 127 começou pelo Markdown salvo.
+
+Na execução 127, a primeira chamada com esquema estruturado incluiu o
+inventário obrigatório. Foram 116 páginas declaradas analisadas, dez
+pendentes e oito fichas. Uma ficha pendente tinha no ID uma página
+ausente das origens declaradas. As evidências e a única unidade de
+inventário vinculada apontavam às outras duas páginas. Todas as três
+estavam pendentes, e a validação interrompeu a primeira análise.
+
+A correção conserva o ID no inventário pendente e encaminha a origem
+à consolidação quando a ficha e a unidade estão pendentes, o vínculo
+é único e as evidências comprovam as origens declaradas. A reprodução
+de 127 validou sete fichas, oito blocos e 80 evidências. As três
+páginas seguiram entre os 11 alvos da terceira chamada. O teste
+sintético gerou o PDF após a nova conferência em três chamadas.
+
+Os 100 testes de Luna e balanceamento e a suíte com 525 aprovações
+passaram. O renderizador ficou saudável e a execução real 129 foi
+iniciada pelo Markdown salvo após checagem de acesso à OpenAI.

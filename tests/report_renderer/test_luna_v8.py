@@ -10,7 +10,16 @@ from pypdf import PdfReader
 
 from infra.report_renderer import anvisa_v8 as v, luna_v8 as luna
 from infra.report_renderer.app import app
-from tests.report_renderer.test_incremental import checkpoint, full_record, response, source
+from tests.report_renderer.test_incremental import checkpoint, full_record, response as incremental_response, source
+
+
+def response(targets, records=()):
+    result = incremental_response(targets, records)
+    result["reconciliacao_anexos"][0].update(
+        paginas=targets,
+        limites={"inicio": f"P{targets[0]}-L2", "fim": f"P{targets[-1]}-L4"},
+    )
+    return result
 
 
 def _payload(text):
@@ -63,7 +72,15 @@ def test_luna_analisa_em_ordem_e_renderiza_sintese_com_evidencias_de_fronteira(m
             assert list(data) == ["partes"]
             assert [part["registros"][0] for part in data["partes"]] == approved_records
             for part, record in zip(data["partes"], approved_records):
-                unit = part["reconciliacao_anexos"][0]["unidades_fonte"][0]
+                inventory = part["reconciliacao_anexos"][0]
+                start, end = inventory["paginas"][0], inventory["paginas"][-1]
+                start_text = f"Evento A{start}"
+                end_text = f"Evento C{end}"
+                assert inventory["limites"] == {
+                    "inicio": {"pagina": start, "trecho_literal": start_text},
+                    "fim": {"pagina": end, "trecho_literal": end_text},
+                }
+                unit = inventory["unidades_fonte"][0]
                 assert unit["evidencias"] == record["ressalvas"]
             result = {"sintese": [{"texto": synthesis_text, "ids_eventos": [entry["id"] for entry in approved_records]}]}
         else:
@@ -71,7 +88,7 @@ def test_luna_analisa_em_ordem_e_renderiza_sintese_com_evidencias_de_fronteira(m
             calls.append(targets)
             start = targets[-1] if targets[0] == 1 else targets[0]
             other = 5 if start == 4 else 4
-            assert f"## Página {other}" in data["markdown_documental"]
+            assert f"## Página {other}\n[2] Evento A{other}" in data["markdown_documental"]
             assert any(item["pagina"] == 4 and item["alvo"] == (start == 4)
                        for item in data["indice_ocorrencias_literais"])
             record = full_record(start)
@@ -153,6 +170,34 @@ def test_luna_preserva_diagnostico_quando_citacao_nao_pode_ser_recuperada(
     assert diagnostic["falha"]["motivo"] == "trecho_nao_localizado"
     assert diagnostic["falha"]["trecho_rejeitado"] == quote
     assert diagnostic["falha"]["coincide_apenas_normalizando_espacos"] is whitespace_match
+
+
+@pytest.mark.parametrize(("limits", "reason"), [
+    ({"inicio": "P1-L2", "fim": "P4-L4"}, "referencia_limite_fora_do_bloco"),
+    ({"inicio": "P1-L2", "fim": "P6-L4"}, "referencia_limite_invalida"),
+    ({"inicio": "P1-L2", "fim": "P1-L5"}, "referencia_limite_invalida"),
+    ({"inicio": "P1-L2", "fim": {"pagina": 1, "trecho_literal": "Evento A1"}}, "referencia_limite_invalida"),
+    ({"inicio": "P1-L4", "fim": "P1-L2"}, "ordem_limites_invalida"),
+])
+def test_luna_rejeita_limites_sem_referencia_valida(monkeypatch, diagnostics_root, limits, reason):
+    calls = []
+
+    def request(messages, *_, **_options):
+        targets = json.loads(messages[-1]["content"])["paginas_alvo"]
+        calls.append(targets)
+        result = response(targets)
+        result["reconciliacao_anexos"][0]["limites"] = limits
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(6)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 422
+    assert calls == [[1, 2, 3]]
+    path, = diagnostics_root.rglob("ANV8D-*.json")
+    diagnostic = json.loads(path.read_text())
+    assert diagnostic["falha"]["motivo"] == reason
+    assert diagnostic["resposta_rejeitada"]["reconciliacao_anexos"][0]["limites"] == limits
 
 
 def test_luna_rejeita_sintese_com_referencia_nao_validada(monkeypatch):

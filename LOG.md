@@ -6757,3 +6757,21 @@ contêiner. Os 15 contratos que exigiam Node.js foram cobertos na execução
 dos 32 testes de contrato no host. As duas suítes JavaScript passaram, e
 o Compose foi validado. A reprodução usou dados já armazenados localmente.
 A homologação ponta a ponta pela API direta permanece pendente.
+
+## 2026-11-28 — Vincula os limites dos blocos às linhas do Markdown
+
+Na tentativa 2 local, a primeira resposta do Luna citou como fim do bloco
+das páginas 1 a 3 uma palavra presente nas páginas 48 a 54 da faixa enviada.
+O Luna agora escolhe referências às linhas numeradas para o início e o fim
+dos blocos. O renderizador confere as páginas do bloco e a ordem dos limites,
+recupera os trechos literais e preserva as evidências no formato V8. Uma
+referência inválida interrompe a análise e preserva o diagnóstico.
+
+O renderizador atualizado ficou saudável na stack local em 28/11/2026. O
+teste sintético direto pela OpenAI usou duas páginas, conferiu quatro
+limites e reabriu um PDF único de duas páginas. A verificação automatizada
+confirmou a ordem das análises e a síntese na terceira chamada. A suíte
+Python teve 443 casos aprovados no contêiner. Os 15 contratos que exigiam
+Node.js foram cobertos pelos 32 testes de contrato no host. As duas suítes
+JavaScript passaram, e o Compose foi validado. O protocolo real foi
+preservado para reprocessamento a partir do Markdown salvo.

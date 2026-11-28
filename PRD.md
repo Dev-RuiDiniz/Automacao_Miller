@@ -1142,6 +1142,12 @@ resposta da primeira análise antes de enviar a segunda faixa. Para um documento
 de uma página, há apenas uma faixa de análise. O índice de ocorrências literais
 orienta a leitura sem decidir pertinência ou situação regulatória.
 
+O Luna indica o início e o fim de cada bloco do inventário por referências
+às linhas numeradas da faixa. O renderizador confere se as referências
+foram enviadas, pertencem às páginas do bloco e estão em ordem. Recupera
+então a página e o trecho literal do Markdown para a validação e a síntese.
+Referência inválida interrompe a análise com diagnóstico.
+
 Na validação de cada faixa do Luna, uma citação que difere do Markdown
 apenas por espaços, tabulações ou quebras de linha pode ser recuperada na
 página indicada. Quando a busca encontra uma única versão literal, o trecho

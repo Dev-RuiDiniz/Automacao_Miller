@@ -55,8 +55,10 @@ O complemento de desenvolvimento aceita `OPENAI_API_KEY` para chamar o
 `gpt-6-luna` direto. Um teste na stack local recebeu a primeira resposta da
 OpenAI e parou na validação de citações com quebras de linha. O renderizador
 agora recupera o trecho original da página quando existe uma única versão
-literal e a diferença é só de espaçamento. Segue pendente a validação ponta
-a ponta com PDF sintético pela API direta.
+literal e a diferença é só de espaçamento. Os limites dos blocos do inventário
+usam referências a linhas numeradas para vincular página e trecho à fonte.
+O teste sintético no renderizador com a API direta confirmou três chamadas e
+um PDF único. O teste pela landing desde o upload segue pendente.
 
 **26/11/2026 — Limite do PDF Anvisa V8.** O renderizador gera uma versão
 resumida quando o conteúdo excede 20 páginas. As fichas integrais permanecem

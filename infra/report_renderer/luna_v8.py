@@ -5,6 +5,7 @@ import json
 import re
 import socket
 import time
+import unicodedata
 import uuid
 from collections import Counter
 from copy import deepcopy
@@ -29,6 +30,7 @@ Para cada página-alvo, escreva uma observação de até 96 caracteres. Use rót
 como «Sem ato pertinente», «Unidade revisada» ou «Continuação conferida», conforme o caso.
 Preserve as citações integrais nas fichas e no inventário, mesmo com observações curtas.
 Copie valores técnicos do esquema literalmente, inclusive incluido sem acento.
+Use letras sem acento, dígitos e hífens nos sufixos dos IDs de ficha.
 Preencha justificativa_destino e todos os campos obrigatórios nas fichas completas.
 Confira cada ocorrência indicada no índice e também procure atos sem processo identificado.
 O índice local aponta ocorrências literais e não determina pertinência ou decisão.
@@ -244,13 +246,17 @@ def _resolve_evidence_references(result, pages, references):
             item.update(pagina=page, trecho_literal=quote)
 
 
-def _resolve_inventory_limits(result, references, sent):
+def _resolve_inventory_limits(result, references, sent, *, allow_pending=False):
     inventory = result.get("reconciliacao_anexos")
     if not isinstance(inventory, list):
         return
     for index, block in enumerate(inventory):
         if not isinstance(block, dict):
             continue
+        notes = block.get("pendencias")
+        if (allow_pending and "estado_revisao" not in block and isinstance(notes, list)
+                and notes and all(isinstance(note, str) and note.strip() for note in notes)):
+            block["estado_revisao"] = "pendente"
         path = f"/reconciliacao_anexos/{index}"
         block_pages = block.get("paginas")
         if (not isinstance(block_pages, list) or not block_pages
@@ -283,6 +289,35 @@ def _window(targets, page_count):
     return range(max(1, targets[0] - CONTEXT_OVERLAP), min(page_count, targets[-1] + CONTEXT_OVERLAP) + 1)
 
 
+def _canonical_event_id(identifier):
+    match = re.fullmatch(r"(ANV8-P[1-9][0-9]*-)(.+)", identifier) if isinstance(identifier, str) else None
+    if not match:
+        return identifier
+    prefix, suffix = match.groups()
+    suffix = "".join(character for character in unicodedata.normalize("NFD", suffix)
+                     if not unicodedata.combining(character))
+    return prefix + suffix if re.fullmatch(r"[A-Za-z0-9-]+", suffix) else identifier
+
+
+def _normalize_event_ids(result):
+    originals = {}
+    records = result.get("registros")
+    if isinstance(records, list):
+        for index, record in enumerate(records):
+            identifier = record.get("id") if isinstance(record, dict) else None
+            if not isinstance(identifier, str):
+                continue
+            canonical = _canonical_event_id(identifier)
+            if originals.get(canonical, identifier) != identifier:
+                raise v.StructureValidationError("id_colisao_normalizacao", f"/registros/{index}/id", identifier,
+                                                 "Identificadores distintos após remover acentos dos sufixos.")
+            originals[canonical] = identifier
+            record["id"] = canonical
+    for item in v._walk(result):
+        if isinstance(item.get("ids_eventos"), list):
+            item["ids_eventos"] = [_canonical_event_id(identifier) for identifier in item["ids_eventos"]]
+
+
 def _discard_unverified_drafts(result, targets, sent, pages):
     rows, records = result.get("paginas"), result.get("registros")
     if not isinstance(rows, list) or not isinstance(records, list):
@@ -309,8 +344,9 @@ def _discard_unverified_drafts(result, targets, sent, pages):
 
 def _validate_part(result, targets, sent, pages, references, *, allow_pending=False):
     restored = _restore_literal_evidence(result, pages, sent)
+    _normalize_event_ids(restored)
     _resolve_evidence_references(restored, pages, references)
-    _resolve_inventory_limits(restored, references, sent)
+    _resolve_inventory_limits(restored, references, sent, allow_pending=allow_pending)
     if allow_pending:
         _discard_unverified_drafts(restored, targets, sent, pages)
     checked = v._validate_block(restored, targets, sent, pages, allow_pending=allow_pending)
@@ -484,6 +520,8 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
                 raise v.StructureValidationError("texto_sintese_invalido", f"{path}/texto", text,
                                                  f"Texto não vazio de até {SUMMARY_ITEM_LIMIT} caracteres.")
             refs = entry.get("ids_eventos")
+            if isinstance(refs, list):
+                refs = [_canonical_event_id(identifier) for identifier in refs]
             if (not isinstance(refs, list) or not 1 <= len(refs) <= SUMMARY_REFERENCES
                     or any(not isinstance(ref, str) or ref not in eligible for ref in refs) or len(set(refs)) != len(refs)):
                 raise v.StructureValidationError("referencias_sintese_invalidas", f"{path}/ids_eventos", refs,

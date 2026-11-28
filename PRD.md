@@ -1149,6 +1149,12 @@ recupera a página e o trecho literal do Markdown, confere a ordem dos
 limites e as páginas permitidas e valida o resultado antes da síntese.
 Referência inválida interrompe a análise com diagnóstico.
 
+Antes de validar a resposta, o renderizador remove acentos dos sufixos dos
+identificadores de ficha e atualiza os vínculos de evento no inventário e
+na síntese. A página do identificador, os dados e as evidências são
+preservados. Uma colisão entre identificadores distintos interrompe a
+tentativa com diagnóstico.
+
 Quando uma resposta traz o texto da citação, o renderizador pode recuperá-lo
 da página indicada se a diferença for apenas de espaços, tabulações ou
 quebras de linha. Quando a busca encontra uma única versão literal, o trecho
@@ -1162,7 +1168,9 @@ nas fichas completas, IDs no inventário e observações de cobertura de até
 96 caracteres. Após a conferência das duas respostas, a chamada final recebe
 ambas as análises. Quando houver páginas com revisão incompleta, a mesma
 chamada também recebe o Markdown dessas páginas e o contexto necessário para
-fechar a cobertura e o inventário. Fichas verificadas são preservadas. Rascunhos
+fechar a cobertura e o inventário. Se um bloco inicial vier sem estado de
+revisão e declarar pendências válidas, o renderizador o trata como
+pendente para a consolidação. Fichas verificadas são preservadas. Rascunhos
 com evidência inválida em páginas declaradas pendentes só podem entrar no
 resultado por meio de nova conferência da fonte na consolidação.
 

@@ -281,6 +281,75 @@ def test_luna_rejeita_sintese_com_referencia_nao_validada(monkeypatch):
     assert "ANV8D-" in result.json()["detail"]
 
 
+@pytest.mark.parametrize(("page_count", "suffix", "canonical"), [
+    (4, "CAFÉ", "CAFE"),
+    (7, "SAU\u0301DE", "SAUDE"),
+])
+def test_luna_normaliza_id_e_vinculos_sem_alterar_evidencia(monkeypatch, page_count, suffix, canonical):
+    calls = []
+    page = (page_count + 1) // 2
+    original_id = f"ANV8-P{page}-{suffix}"
+    expected_id = f"ANV8-P{page}-{canonical}"
+    markdown = source(page_count).replace(f"Evento A{page}\n", f"Evento A{page}\n{original_id}\n")
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data.get("paginas_alvo"))
+        if "partes" in data:
+            record, = data["partes"][0]["registros"]
+            assert record["id"] == expected_id
+            assert record["ressalvas"] == [{"pagina": page, "trecho_literal": original_id}]
+            inventory = data["partes"][0]["reconciliacao_anexos"]
+            assert inventory[0]["unidades_fonte"][0]["ids_eventos"] == [expected_id]
+            return {"sintese": [{"texto": "Síntese das análises.", "ids_eventos": [original_id]}]}
+        targets = data["paginas_alvo"]
+        if 1 not in targets:
+            return response(targets)
+        record = full_record(page)
+        record["id"] = original_id
+        record["ressalvas"] = [{"pagina": page, "trecho_literal": original_id}]
+        return response(targets, [record])
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(markdown),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 200, result.text
+    assert calls == [list(range(1, page + 1)), list(range(page + 1, page_count + 1)), None]
+    with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+        coverage = json.loads(bundle.read("cobertura_anvisa_v8.json"))
+        assert coverage["sintese"][0]["ids_eventos"] == [expected_id]
+        assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
+
+
+def test_luna_rejeita_colisao_ao_normalizar_identificadores(monkeypatch, diagnostics_root):
+    def request(messages, *_, **_options):
+        targets = json.loads(messages[-1]["content"])["paginas_alvo"]
+        return response(targets, [{**full_record(1), "id": "ANV8-P1-CAFÉ"},
+                                  {**full_record(1), "id": "ANV8-P1-CAFE"}])
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 422
+    path, = diagnostics_root.rglob("ANV8D-*.json")
+    assert json.loads(path.read_text())["falha"]["motivo"] == "id_colisao_normalizacao"
+
+
+def test_luna_nao_presume_revisao_de_inventario_sem_estado_nem_pendencias(monkeypatch, diagnostics_root):
+    def request(messages, *_, **_options):
+        targets = json.loads(messages[-1]["content"])["paginas_alvo"]
+        result = response(targets)
+        result["reconciliacao_anexos"][0].pop("estado_revisao")
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 422
+    path, = diagnostics_root.rglob("ANV8D-*.json")
+    assert json.loads(path.read_text())["falha"]["motivo"] == "inventario_nao_revisado"
+
+
 @pytest.mark.parametrize("completion", ["valida", "cobertura_pendente", "ficha_preservada_duplicada"])
 def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagnostics_root, completion):
     calls = []
@@ -303,10 +372,12 @@ def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagno
             for row in result["paginas"]:
                 if row["pagina"] in pending:
                     row.update(estado="pendente", observacao="Inventário integral pendente.")
+            reopened = response(pending, [full_record(114), draft])["reconciliacao_anexos"][0]
+            reopened.pop("estado_revisao")
+            reopened["pendencias"] = ["Conferência das unidades incompleta."]
             result["reconciliacao_anexos"] = [
                 response(list(range(100, 114)))["reconciliacao_anexos"][0],
-                {**response(pending, [full_record(114), draft])["reconciliacao_anexos"][0],
-                 "estado_revisao": "pendente", "pendencias": ["Conferência das unidades incompleta."]},
+                reopened,
                 response(list(range(168, 199)))["reconciliacao_anexos"][0],
             ]
             return result

@@ -6822,3 +6822,30 @@ passaram. O renderizador atualizado ficou saudável na stack local em
 28/11/2026. O teste com duas páginas fictícias na API direta da OpenAI
 registrou 13 citações por referência nas duas análises, três chamadas em
 sequência e a abertura do PDF único.
+
+## 2026-11-28 — Preserva os vínculos ao normalizar identificadores do Luna
+
+Na execução 99, o Luna usou um acento no sufixo de um identificador de ficha.
+O renderizador agora normaliza apenas o sufixo técnico e os vínculos de
+evento no inventário e na síntese. Mantém a página, a citação literal e os
+dados da ficha. Colisões de identificadores são rejeitadas.
+
+Para o caso da execução 97, um bloco inicial sem estado de revisão passa
+como pendente somente quando traz pendências explícitas válidas. A chamada
+final ainda precisa conferir a cobertura antes do PDF. Ambas as regras
+valem para qualquer documento processado no modo Luna.
+
+Os testes sintéticos reproduziram as duas falhas antes da correção. Após
+a mudança, passaram os casos com diferentes números de páginas, acentos
+compostos e decompostos, colisão e inventário pendente. A pré-validação
+offline aceitou as respostas salvas das execuções 97 e 99. A suíte Python
+teve 454 casos aprovados no contêiner. Os 15 contratos que exigiam Node.js
+foram cobertos pelos 32 testes de contrato no host. A suíte direcionada do
+Luna passou com 30 casos, incluindo a rejeição de bloco sem estado e sem
+pendências. As duas suítes JavaScript e a configuração Compose passaram.
+
+Em 28/11/2026, o reprocessamento local autorizado usou o Markdown salvo e
+o Luna pela API direta da OpenAI. Na execução 101, o modelo devolveu apenas
+um pedido pela página 100, já incluída nas páginas 1 a 101 enviadas na
+primeira chamada. O fluxo parou antes da validação de fichas e da segunda
+análise.

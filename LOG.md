@@ -6738,3 +6738,22 @@ da chave do desenvolvedor. Esta alteração de código não foi implantada.
 Validação local em 28/11/2026: 450 testes Python, duas suítes JavaScript e
 configuração Compose aprovados. Os testes do renderizador simularam os dois
 provedores, verificaram a ordem das chamadas e reabriram o PDF com a síntese.
+
+## 2026-11-28 — Recupera localmente citações do Luna
+
+Na stack local, a primeira resposta do Luna via OpenAI foi rejeitada na
+execução 89. Quatro citações tinham espaços no lugar de quebras de linha do
+Markdown persistido. O renderizador recupera o trecho original na página
+indicada quando a diferença é só de espaçamento e existe uma única versão
+literal. O trecho passa pela conferência literal. Citações ausentes ou
+ambíguas continuam bloqueando o avanço com diagnóstico privado.
+
+O renderizador atualizado ficou saudável na stack local em 28/11/2026.
+A reprodução em memória da resposta preservada recuperou as quatro citações
+e validou as 37 referências da primeira faixa. O teste sintético com provedor
+simulado confirmou as duas análises em sequência, a terceira chamada para a
+síntese e a abertura do PDF único. A suíte Python teve 438 casos aprovados no
+contêiner. Os 15 contratos que exigiam Node.js foram cobertos na execução
+dos 32 testes de contrato no host. As duas suítes JavaScript passaram, e
+o Compose foi validado. A reprodução usou dados já armazenados localmente.
+A homologação ponta a ponta pela API direta permanece pendente.

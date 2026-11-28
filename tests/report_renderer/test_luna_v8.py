@@ -38,6 +38,7 @@ def _client(monkeypatch, model=None, provider="openrouter"):
 @pytest.mark.parametrize(("model", "provider"), [(None, "openrouter"), ("", "openrouter"), (luna.MODEL, "openai")])
 def test_luna_analisa_em_ordem_e_renderiza_sintese_com_evidencias_de_fronteira(monkeypatch, model, provider):
     text = source(8).replace("Evento A4", "Evento A4, processo 25351.004110/2026-19")
+    text = text.replace("Evento B5\nEvento C5", "Evento B5\nEvento C5\nEvento B5\nEvento C5")
     calls = []
     approved_records = []
     synthesis_text = "Os dois recortes registram eventos distintos."
@@ -61,6 +62,9 @@ def test_luna_analisa_em_ordem_e_renderiza_sintese_com_evidencias_de_fronteira(m
             calls.append("síntese")
             assert list(data) == ["partes"]
             assert [part["registros"][0] for part in data["partes"]] == approved_records
+            for part, record in zip(data["partes"], approved_records):
+                unit = part["reconciliacao_anexos"][0]["unidades_fonte"][0]
+                assert unit["evidencias"] == record["ressalvas"]
             result = {"sintese": [{"texto": synthesis_text, "ids_eventos": [entry["id"] for entry in approved_records]}]}
         else:
             targets = data["paginas_alvo"]
@@ -72,9 +76,11 @@ def test_luna_analisa_em_ordem_e_renderiza_sintese_com_evidencias_de_fronteira(m
                        for item in data["indice_ocorrencias_literais"])
             record = full_record(start)
             record["paginas_origem"] = [4, 5]
-            record["ressalvas"] = [{"pagina": other, "trecho_literal": f"Evento B{other}"}]
+            record["ressalvas"] = [{"pagina": other, "trecho_literal": f"Evento B{other}\nEvento C{other}"}]
             approved_records.append(record)
-            result = response(targets, [record])
+            evidence = {"pagina": other, "trecho_literal": f"Evento B{other}\tEvento C{other}"}
+            result = response(targets, [{**record, "ressalvas": [evidence]}])
+            result["reconciliacao_anexos"][0]["unidades_fonte"][0]["evidencias"] = [evidence]
         return io.BytesIO(json.dumps({"model": expected_model, "choices": [
             {"finish_reason": "stop", "message": {"content": json.dumps(result)}}]}).encode())
 
@@ -112,6 +118,41 @@ def test_luna_interrompe_na_primeira_parte_invalida(monkeypatch, invalid_part):
     assert result.status_code == 422
     assert "ANV8D-" in result.json()["detail"]
     assert len(calls) == invalid_part
+
+
+@pytest.mark.parametrize(("quote", "whitespace_match"), [
+    ("Item\tItem", True),
+    ("Evento A1, Evento B1", False),
+    ("Evento A2 Evento B2", False),
+])
+def test_luna_preserva_diagnostico_quando_citacao_nao_pode_ser_recuperada(
+    monkeypatch, diagnostics_root, quote, whitespace_match
+):
+    text = source(4).replace("Evento C1", "Evento C1\nItem\nItem Item")
+    calls = []
+    evidence = [{"pagina": 1, "trecho_literal": "Evento A1 Evento B1"},
+                {"pagina": 1, "trecho_literal": quote}]
+
+    def request(messages, *_, **_options):
+        targets = json.loads(messages[-1]["content"])["paginas_alvo"]
+        calls.append(targets)
+        result = response(targets)
+        result["reconciliacao_anexos"][0]["unidades_fonte"][0]["evidencias"] = evidence
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(text),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 422
+    assert calls == [[1, 2]]
+    path, = diagnostics_root.rglob("ANV8D-*.json")
+    diagnostic = json.loads(path.read_text())
+    unit = diagnostic["resposta_rejeitada"]["reconciliacao_anexos"][0]["unidades_fonte"][0]
+    assert unit["evidencias"] == evidence
+    assert unit["evidencias"][0]["trecho_literal"] == "Evento A1 Evento B1"
+    assert diagnostic["falha"]["motivo"] == "trecho_nao_localizado"
+    assert diagnostic["falha"]["trecho_rejeitado"] == quote
+    assert diagnostic["falha"]["coincide_apenas_normalizando_espacos"] is whitespace_match
 
 
 def test_luna_rejeita_sintese_com_referencia_nao_validada(monkeypatch):

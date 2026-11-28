@@ -52,8 +52,11 @@ A implantação na VPS e a retomada do documento do cliente permanecem pendentes
 **28/11/2026 — Anvisa V8 Luna em sequência.** A implementação analisa as duas
 faixas em ordem, valida as respostas e pede a síntese que integra o PDF único.
 O complemento de desenvolvimento aceita `OPENAI_API_KEY` para chamar o
-`gpt-6-luna` direto. O primeiro teste autenticado com PDF sintético segue
-pendente da chave do desenvolvedor. A implantação é uma etapa posterior.
+`gpt-6-luna` direto. Um teste na stack local recebeu a primeira resposta da
+OpenAI e parou na validação de citações com quebras de linha. O renderizador
+agora recupera o trecho original da página quando existe uma única versão
+literal e a diferença é só de espaçamento. Segue pendente a validação ponta
+a ponta com PDF sintético pela API direta.
 
 **26/11/2026 — Limite do PDF Anvisa V8.** O renderizador gera uma versão
 resumida quando o conteúdo excede 20 páginas. As fichas integrais permanecem

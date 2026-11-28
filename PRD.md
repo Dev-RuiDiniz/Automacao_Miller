@@ -205,10 +205,10 @@ evidências literais e reconciliação do inventário.
 Se uma evidência V8 falhar, registrar em armazenamento privado o bloco enviado,
 a resposta rejeitada, o ID do registro, o caminho do campo, a página, o trecho
 e o motivo específico, vinculados ao hash da fonte, protocolo, tentativa e
-execução. A chamada de correção deve receber esse diagnóstico e a resposta
-anterior, mantendo o limite de uma correção por grupo de resposta. Diferenças apenas de
-espaços ou quebras continuam rejeitadas pela conferência literal. O histórico
-exibe somente página, motivo e referência de diagnóstico; os detalhes
+execução. No Terra incremental, a chamada de correção recebe esse diagnóstico
+e a resposta anterior, com limite de uma correção por grupo. Nesse caminho,
+diferenças de espaços ou quebras continuam rejeitadas pela conferência literal.
+O histórico exibe somente página, motivo e referência de diagnóstico. Os detalhes
 documentais ficam disponíveis ao operador do ambiente, sem endpoint público.
 Os identificadores internos não são enviados ao provedor. Falha ao preservar
 o diagnóstico interrompe a análise como erro de armazenamento.
@@ -1141,6 +1141,14 @@ determina a parte responsável pela ficha. O renderizador aguarda e valida a
 resposta da primeira análise antes de enviar a segunda faixa. Para um documento
 de uma página, há apenas uma faixa de análise. O índice de ocorrências literais
 orienta a leitura sem decidir pertinência ou situação regulatória.
+
+Na validação de cada faixa do Luna, uma citação que difere do Markdown
+apenas por espaços, tabulações ou quebras de linha pode ser recuperada na
+página indicada. Quando a busca encontra uma única versão literal, o trecho
+original do Markdown substitui a citação na resposta e passa pela conferência
+literal. A falta de correspondência ou a existência de versões literais
+distintas mantém a rejeição e o diagnóstico. A recuperação é local e preserva
+a ordem e o número de chamadas ao modelo.
 
 O modelo retorna JSON estruturado com todo o contrato V8, incluindo justificativa
 nas fichas completas, IDs no inventário e observações de cobertura de até

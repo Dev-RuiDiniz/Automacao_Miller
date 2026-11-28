@@ -7,6 +7,7 @@ import socket
 import time
 import uuid
 from collections import Counter
+from copy import deepcopy
 from http.client import HTTPException as HTTPProtocolError
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
@@ -152,6 +153,25 @@ def _request(messages, key, timeout, *, provider, schema):
         raise v.AnvisaError("IA: o Luna não retornou o JSON esperado.") from None
 
 
+def _restore_literal_evidence(result, pages, sent):
+    restored = deepcopy(result)
+    for section in ("registros", "reconciliacao_anexos"):
+        for evidence in v._walk(restored.get(section)):
+            page = evidence.get("pagina")
+            quote = evidence.get("trecho_literal")
+            if type(page) is not int or page not in sent or not isinstance(quote, str) or not quote.strip():
+                continue
+            source = pages[page]
+            if quote in source:
+                continue
+            pattern = r"\s+".join(re.escape(word) for word in quote.split())
+            # A busca inclui ocorrências sobrepostas para detectar variantes literais.
+            matches = {match[1] for match in re.finditer(rf"(?=({pattern}))", source)}
+            if len(matches) == 1:
+                evidence["trecho_literal"] = matches.pop()
+    return restored
+
+
 def _part(pages, targets, base, request, diagnose):
     window = range(max(1, targets[0] - CONTEXT_OVERLAP), min(len(pages), targets[-1] + CONTEXT_OVERLAP) + 1)
     data = _input(pages, targets, window)
@@ -160,7 +180,9 @@ def _part(pages, targets, base, request, diagnose):
         if result.get("contexto_necessario") or result.get("buscas_necessarias") or result.get("impedimento"):
             raise v.StructureValidationError("luna_contexto_ou_impedimento", "/", result,
                                              "Parte concluída com o contexto fornecido.")
-        checked = v._validate_block(result, targets, set(window), pages)
+        sent = set(window)
+        restored = _restore_literal_evidence(result, pages, sent)
+        checked = v._validate_block(restored, targets, sent, pages)
         for index, row in enumerate(checked[0]):
             if len(row["observacao"]) > OBSERVATION_LIMIT:
                 raise v.StructureValidationError("observacao_extensa", f"/paginas/{index}/observacao",

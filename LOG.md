@@ -7125,3 +7125,19 @@ sintético gerou o PDF após a nova conferência em três chamadas.
 Os 100 testes de Luna e balanceamento e a suíte com 525 aprovações
 passaram. O renderizador ficou saudável e a execução real 129 foi
 iniciada pelo Markdown salvo após checagem de acesso à OpenAI.
+
+Na execução 129, a primeira resposta citou uma linha inexistente ao
+fechar um bloco declarado revisado. O Markdown fornecido terminava
+antes da linha indicada, e o bloco não tinha uma unidade ou evidência
+que comprovasse o seu limite final. A validação rejeitou a resposta
+antes da segunda chamada.
+
+O transporte fornece o primeiro e o último número textual das páginas
+enviadas, inclusive as de contexto. A reprodução de 129 manteve o
+Markdown e as referências inalterados, acrescentou 1.713 bytes de
+metadados e voltou a rejeitar o limite inexistente.
+
+Os 101 testes de Luna e balanceamento e a suíte completa com 526
+aprovações passaram. O renderizador ficou saudável, a consulta à
+OpenAI respondeu HTTP 200 e a execução real 131 começou pelo
+Markdown salvo.

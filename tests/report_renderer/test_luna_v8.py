@@ -72,6 +72,24 @@ def test_luna_indice_compacto_reconstroi_ocorrencias_e_escopos():
     assert f"[4] Continuação {first}" in body["markdown_documental"]
 
 
+def test_luna_informa_limites_textuais_das_paginas_enviadas_preservando_rotulos():
+    pages = {
+        1: "\n\nInício na linha três\n\nFim na linha cinco\n\n---\n",
+        2: "\nLinha única\n\n",
+        3: "\n---\n\n",
+        4: "Contexto com início na primeira linha\n\n\nLinha quatro\n",
+        5: "Fora da janela\n",
+    }
+    data, references = luna._input(pages, [2, 3], [1, 2, 3, 4])
+    assert data["limites_linhas_por_pagina"] == {"1": [3, 5], "2": [2, 2], "4": [1, 4]}
+    assert data["paginas_contexto"] == [1, 4]
+    assert "[3] Início na linha três\n\n[5] Fim na linha cinco" in data["markdown_documental"]
+    assert "[1] Contexto com início na primeira linha\n\n\n[4] Linha quatro" in data["markdown_documental"]
+    assert references["P1-L4"] == (1, 4, "")
+    assert references["P1-L7"] == (1, 7, "---")
+    assert "P5-L1" not in references
+
+
 @pytest.mark.parametrize(("provider", "large", "completion", "effort", "limit"), [
     ("openai", True, False, "xhigh", 96000),
     ("openai", True, True, "xhigh", 96000),

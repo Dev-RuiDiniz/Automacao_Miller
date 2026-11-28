@@ -75,6 +75,9 @@ a linha [7] sob ## Página 3 tem referência P3-L7. Use linhas numeradas das pá
 do próprio bloco, em ordem de início e fim. Inclua em paginas todas as páginas do
 intervalo, mesmo quando blocos vizinhos usam linhas distintas da mesma página.
 Escolha somente números exibidos na página citada e confira os dois extremos.
+Consulte limites_linhas_por_pagina para verificar o primeiro e o último
+número textual disponível em cada página. Confirme no Markdown onde o bloco
+termina antes de escolher a referência.
 Se faltarem evidências numeradas para conferir uma unidade, indique a pendência.
 O sistema recupera o texto original dos limites. Para uma evidência de ficha ou
 do inventário, selecione o trecho
@@ -176,14 +179,19 @@ def _input(pages, targets, window):
     document = []
     references = {}
     occurrences = {}
+    line_limits = {}
     target_pages = set(targets)
     for number in window:
         document.append(f"## Página {number}")
         page_occurrences = []
+        first_numbered = last_numbered = None
         for line, content in enumerate(pages[number].splitlines(keepends=True), 1):
             references[f"P{number}-L{line}"] = (number, line, content.rstrip("\r\n"))
             if any(character.isalnum() for character in content):
                 document.append(f"[{line}] {content}")
+                if first_numbered is None:
+                    first_numbered = line
+                last_numbered = line
             else:
                 document.append(content)
             identifiers = PROCESS.findall(content)
@@ -191,9 +199,12 @@ def _input(pages, targets, window):
                 page_occurrences.append([line, *identifiers])
         if page_occurrences:
             occurrences[str(number)] = page_occurrences
+        if first_numbered is not None:
+            line_limits[str(number)] = [first_numbered, last_numbered]
     data = {"paginas_alvo": targets, "total_paginas": len(pages),
             "paginas_enviadas": list(window), "paginas_contexto": [n for n in window if n not in target_pages],
-            "markdown_documental": "".join(document), "indice_ocorrencias_literais": occurrences}
+            "markdown_documental": "".join(document), "limites_linhas_por_pagina": line_limits,
+            "indice_ocorrencias_literais": occurrences}
     return data, references
 
 

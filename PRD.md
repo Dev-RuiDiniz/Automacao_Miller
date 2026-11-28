@@ -1155,6 +1155,8 @@ do inventário, inclusive para indicar o início e o fim dos blocos. Um
 intervalo de evidência pode atravessar páginas consecutivas enviadas.
 O renderizador recupera o trecho literal de cada página do Markdown,
 confere a ordem dos limites e valida as páginas permitidas antes da síntese.
+A entrada indica o primeiro e o último número textual de cada página
+enviada para facilitar a localização das referências na fonte.
 Referência inválida interrompe a tentativa com diagnóstico nos blocos
 revisados, na consolidação ou se o escopo não puder ser comprovado. Nas
 análises iniciais, um rascunho com referência inválida pode ser descartado

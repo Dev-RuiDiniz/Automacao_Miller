@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -214,6 +215,80 @@ def test_luna_rejeita_sintese_com_referencia_nao_validada(monkeypatch):
     assert result.status_code == 422
     assert "síntese final" in result.json()["detail"]
     assert "ANV8D-" in result.json()["detail"]
+
+
+@pytest.mark.parametrize("completion", ["valida", "cobertura_pendente", "ficha_preservada_duplicada"])
+def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagnostics_root, completion):
+    calls = []
+    first = list(range(1, 100))
+    second = list(range(100, 199))
+    pending = list(range(114, 168))
+    summary = "As duas faixas foram consolidadas após conferência da fonte."
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data)
+        if len(calls) == 1:
+            assert data["paginas_alvo"] == first
+            return response(first, [full_record(1)])
+        if len(calls) == 2:
+            assert data["paginas_alvo"] == second
+            draft = full_record(167)
+            draft["ato"]["evidencias"][0]["trecho_literal"] = "Citação incorreta."
+            result = response(second, [full_record(114), draft])
+            for row in result["paginas"]:
+                if row["pagina"] in pending:
+                    row.update(estado="pendente", observacao="Inventário integral pendente.")
+            result["reconciliacao_anexos"] = [
+                response(list(range(100, 114)))["reconciliacao_anexos"][0],
+                {**response(pending, [full_record(114), draft])["reconciliacao_anexos"][0],
+                 "estado_revisao": "pendente", "pendencias": ["Conferência das unidades incompleta."]},
+                response(list(range(168, 199)))["reconciliacao_anexos"][0],
+            ]
+            return result
+        assert len(calls) == 3
+        assert [part["paginas"][0]["pagina"] for part in data["partes"]] == [1, 100]
+        work, = data["pendencias"]
+        assert work["parte"] == 2 and work["paginas_alvo"] == pending
+        assert "## Página 114\n[2] Evento A114" in work["markdown_documental"]
+        assert "## Página 100\n" not in work["markdown_documental"]
+        assert data["partes"][1]["registros"] == [full_record(114)]
+        supplement = response(pending, [full_record(114), full_record(167)])
+        if completion != "ficha_preservada_duplicada":
+            supplement["registros"].pop(0)
+        if completion == "cobertura_pendente":
+            supplement["paginas"][0]["estado"] = "pendente"
+        return {
+            "complementos": [{"parte": 2, **supplement}],
+            "sintese": [{"texto": summary, "ids_eventos": ["ANV8-P1-A", "ANV8-P114-A", "ANV8-P167-A"]}],
+        }
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch, provider="openai").post(
+        "/v1/analyze-anvisa-v8", json=_payload(source(198)),
+        headers={"X-Internal-Token": "token-sintetico"},
+    )
+    assert len(calls) == 3
+    if completion != "valida":
+        assert result.status_code == 422
+        assert "consolidação final" in result.json()["detail"]
+        assert "report_pdf_base64" not in result.json()
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        failure = json.loads(path.read_text())["falha"]
+        expected = "cobertura_pagina_invalida" if completion == "cobertura_pendente" else "id_duplicado"
+        assert failure["motivo"] == expected
+        return
+    assert result.status_code == 200, result.text
+    assert len(calls) == result.json()["report_context"]["analysis_checkpoint"]["chamadas"] == 3
+    with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+        coverage = json.loads(bundle.read("cobertura_anvisa_v8.json"))
+        assert [row["pagina"] for row in coverage["paginas"]] == list(range(1, 199))
+        assert all(row["estado"] == "analisada" for row in coverage["paginas"])
+        assert all(block["estado_revisao"] == "revisada" for block in coverage["reconciliacao_anexos"])
+        assert coverage["totais_por_destino"] == {"incluido": 3}
+        assert (bundle.read("relatorio_anvisa_v8.pdf") == base64.b64decode(result.json()["report_pdf_base64"]))
+        pdf = PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf")))
+        assert summary in " ".join(" ".join(page.extract_text().split()) for page in pdf.pages)
 
 
 def test_luna_de_uma_pagina_consolida_sem_fichas(monkeypatch):

@@ -6775,3 +6775,27 @@ Python teve 443 casos aprovados no contêiner. Os 15 contratos que exigiam
 Node.js foram cobertos pelos 32 testes de contrato no host. As duas suítes
 JavaScript passaram, e o Compose foi validado. O protocolo real foi
 preservado para reprocessamento a partir do Markdown salvo.
+
+## 2026-11-28 — Fecha a cobertura pendente na consolidação do Luna
+
+Na execução 93, a primeira faixa passou. A segunda resposta do Luna declarou
+54 páginas com revisão incompleta, de 114 a 167, e o renderizador interrompeu
+a execução antes da consolidação. A pré-validação da resposta preservada
+também encontrou uma ficha com citação inválida nas páginas pendentes.
+
+A chamada final continua reunindo as duas análises e agora inclui o Markdown
+das páginas a conferir. O renderizador preserva fichas verificadas, deixa
+rascunhos com evidência inválida para nova conferência e valida integralmente
+a cobertura, o inventário, as evidências e a síntese antes de gerar o PDF.
+
+O teste sintético de 198 páginas reproduziu o HTTP 422 antes da correção e
+passou com três chamadas e um PDF único depois dela. Os casos de cobertura
+ainda incompleta ou ficha duplicada na consolidação foram rejeitados. A
+reprodução offline da tentativa real conservou quatro fichas verificadas
+da segunda faixa e selecionou as 54 páginas pendentes para a terceira chamada.
+Em 28/11/2026, a OpenAI concluiu a terceira chamada de um caso fictício
+com duas análises simuladas e o PDF único abriu corretamente.
+A suíte Python teve 446 casos aprovados em contêiner. Os 15 contratos que
+exigiam Node.js foram cobertos pelos 32 testes de contrato no host. As duas
+suítes JavaScript e a validação do Compose passaram. A nova imagem ficou
+saudável na stack local e o protocolo original foi preservado.

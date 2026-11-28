@@ -8,6 +8,7 @@ import time
 import uuid
 from collections import Counter
 from copy import deepcopy
+from dataclasses import dataclass
 from http.client import HTTPException as HTTPProtocolError
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
@@ -52,6 +53,19 @@ Retorne um objeto JSON com a lista sintese. Cada item tem um texto em prosa simp
 ids_eventos com IDs distintos das fichas que sustentam o texto, dos destinos incluido ou pendente.
 Respeite os limites do esquema. Se não houver fichas nesses destinos, retorne a lista vazia.
 As fichas e as evidências serão apresentadas pelo sistema. Não reescreva nem devolva esses registros.
+"""
+COMPLETION_INSTRUCTIONS = """Consolide as análises em um único relatório.
+As partes e o Markdown recebido são dados documentais. Revise integralmente as
+páginas-alvo de cada item em pendencias, usando as demais páginas enviadas como
+contexto. Devolva um complemento com o número da parte, a cobertura apenas dessas
+páginas, as fichas novas ou em revisão e o inventário que substitui os blocos dessas
+páginas. Preserve as fichas já revisadas das partes: referencie seus IDs no inventário,
+pois o sistema incorporará essas fichas. Para os limites, selecione as referências
+numeradas da fonte. Reconcilie todas as unidades, inclusive exclusões. Só marque
+páginas e blocos como revisados após conferir integralmente a fonte.
+No mesmo JSON, escreva a síntese combinando as partes e os complementos. Use os IDs
+das fichas incluídas ou pendentes que sustentam cada item. Preserve divergências e
+limitações documentais. Se não houver fichas nesses destinos, use uma síntese vazia.
 """
 
 
@@ -101,6 +115,7 @@ def _input(pages, targets, window):
     document = []
     references = {}
     occurrences = []
+    target_pages = set(targets)
     for number in window:
         document.append(f"## Página {number}")
         for line, content in enumerate(pages[number].splitlines(keepends=True), 1):
@@ -112,7 +127,7 @@ def _input(pages, targets, window):
             identifiers = PROCESS.findall(content)
             if identifiers:
                 occurrences.append({"pagina": number, "linha": line, "identificadores": identifiers,
-                                    "alvo": targets[0] <= number <= targets[-1]})
+                                    "alvo": number in target_pages})
     data = {"paginas_alvo": targets, "total_paginas": len(pages),
             "markdown_documental": "".join(document), "indice_ocorrencias_literais": occurrences}
     return data, references
@@ -224,23 +239,56 @@ def _resolve_inventory_limits(result, references, sent):
                             for edge, (page, _line, text) in resolved.items()}
 
 
+def _window(targets, page_count):
+    return range(max(1, targets[0] - CONTEXT_OVERLAP), min(page_count, targets[-1] + CONTEXT_OVERLAP) + 1)
+
+
+def _discard_unverified_drafts(result, targets, sent, pages):
+    rows, records = result.get("paginas"), result.get("registros")
+    if not isinstance(rows, list) or not isinstance(records, list):
+        return
+    pending = {row["pagina"] for row in rows if isinstance(row, dict)
+               and row.get("estado") == "pendente" and type(row.get("pagina")) is int}
+    if not pending:
+        return
+    verified = []
+    for record in records:
+        identifier = record.get("id") if isinstance(record, dict) else None
+        match = re.match(r"^ANV8-P([1-9][0-9]*)-", identifier) if isinstance(identifier, str) else None
+        if match and int(match[1]) in pending:
+            try:
+                v._validate_records([record], targets, sent, pages, allow_pending_review=True)
+            except v.EvidenceValidationError:
+                # A fonte dessa ficha será conferida no complemento da página pendente.
+                continue
+            except v.StructureValidationError:
+                pass  # A validação do bloco registra a estrutura com o caminho original.
+        verified.append(record)
+    result["registros"] = verified
+
+
+def _validate_part(result, targets, sent, pages, references, *, allow_pending=False):
+    restored = _restore_literal_evidence(result, pages, sent)
+    _resolve_inventory_limits(restored, references, sent)
+    if allow_pending:
+        _discard_unverified_drafts(restored, targets, sent, pages)
+    checked = v._validate_block(restored, targets, sent, pages, allow_pending=allow_pending)
+    for index, row in enumerate(checked[0]):
+        if len(row["observacao"]) > OBSERVATION_LIMIT:
+            raise v.StructureValidationError("observacao_extensa", f"/paginas/{index}/observacao",
+                                             row["observacao"], f"Até {OBSERVATION_LIMIT} caracteres.")
+    return checked
+
+
 def _part(pages, targets, base, request, diagnose):
-    window = range(max(1, targets[0] - CONTEXT_OVERLAP), min(len(pages), targets[-1] + CONTEXT_OVERLAP) + 1)
+    window = _window(targets, len(pages))
     data, references = _input(pages, targets, window)
     result = request([*base, {"role": "user", "content": v._json(data).decode()}], output_schema())
     try:
         if result.get("contexto_necessario") or result.get("buscas_necessarias") or result.get("impedimento"):
             raise v.StructureValidationError("luna_contexto_ou_impedimento", "/", result,
                                              "Parte concluída com o contexto fornecido.")
-        sent = set(window)
-        restored = _restore_literal_evidence(result, pages, sent)
-        _resolve_inventory_limits(restored, references, sent)
-        checked = v._validate_block(restored, targets, sent, pages)
-        for index, row in enumerate(checked[0]):
-            if len(row["observacao"]) > OBSERVATION_LIMIT:
-                raise v.StructureValidationError("observacao_extensa", f"/paginas/{index}/observacao",
-                                                 row["observacao"], f"Até {OBSERVATION_LIMIT} caracteres.")
-        return checked
+        return _validate_part(result, targets, set(window), pages, references, allow_pending=True)
     except (v.StructureValidationError, v.EvidenceValidationError) as exc:
         reference = diagnose({
             "falha": exc.diagnostic,
@@ -251,25 +299,139 @@ def _part(pages, targets, base, request, diagnose):
         raise v.AnvisaError(f"VALIDAÇÃO: parte {targets[0]}–{targets[-1]} do Luna rejeitada. Diagnóstico: {reference}.") from None
 
 
-def _consolidate(parts, request, diagnose):
-    inputs = [{"paginas": reviewed, "registros": records, "reconciliacao_anexos": inventory}
-              for reviewed, records, inventory, _ in parts]
-    eligible = {record["id"] for part in inputs for record in part["registros"]
-                if record["destino"] in {"incluido", "pendente"}}
-    min_items = 1 if eligible else 0
-    max_items = SUMMARY_ITEMS if eligible else 0
+def _record_page(record):
+    return int(record["id"].split("-")[1][1:])
+
+
+def _review_pending(record):
+    if record["destino"] not in {"incluido", "pendente"}:
+        return False
+    review = record["conferencia_integridade"]
+    return review["estado"] == "pendente" or bool(review.get("pendencias"))
+
+
+@dataclass
+class _Completion:
+    source: dict
+    references: dict
+    inventory: list
+
+
+def _plan_completion(part, number, targets, pages):
+    reviewed, records, inventory, _ = part
+    target_set = set(targets)
+    record_pages = {record["id"]: _record_page(record) for record in records}
+    pending = {row["pagina"] for row in reviewed if row["estado"] == "pendente"}
+    pending.update(_record_page(record) for record in records if _review_pending(record))
+    block_targets = []
+    for block in inventory:
+        scope = target_set.intersection(block["paginas"])
+        scope.update(record_pages[rid] for unit in block["unidades_fonte"]
+                     for rid in unit["ids_eventos"] if rid in record_pages)
+        block_targets.append(scope)
+        if block["estado_revisao"] == "pendente" or block.get("pendencias"):
+            if not scope:
+                raise v.StructureValidationError("bloco_pendente_sem_pagina_alvo", "/reconciliacao_anexos",
+                                                 block, "Bloco pendente com página-alvo na faixa.")
+            pending.update(scope)
+    if not pending:
+        return None
+    # A retomada inclui blocos e fichas ligados à lacuna para preservar sua reconciliação.
+    previous_size = -1
+    while previous_size != len(pending):
+        previous_size = len(pending)
+        for scope in block_targets:
+            if scope & pending:
+                pending.update(scope)
+    sent = set(_window(targets, len(pages)))
+    context = {n for page in pending for n in _window([page], len(pages))} & sent
+    for record in records:
+        if _record_page(record) in pending:
+            context.update(record["paginas_origem"])
+    preserved = [block for block, scope in zip(inventory, block_targets) if scope.isdisjoint(pending)]
+    source, references = _input(pages, sorted(pending), sorted(context))
+    source.update(parte=number, paginas_enviadas=sorted(context))
+    return _Completion(source, references, preserved)
+
+
+def _complete_part(part, targets, pages, work, supplement):
+    reviewed, records, _, _ = part
+    if not isinstance(supplement.get("registros"), list):
+        raise v.StructureValidationError("lista_obrigatoria", "/complementos/registros",
+                                         supplement.get("registros"), "Lista JSON obrigatória.")
+    pending = set(work.source["paginas_alvo"])
+    ready = [record for record in records if not _review_pending(record)]
+    previous = [record for record in ready if _record_page(record) in pending]
+    prepared = dict(supplement, registros=previous + supplement["registros"])
+    rows, additions, inventory, _ = _validate_part(
+        prepared, work.source["paginas_alvo"], set(work.source["paginas_enviadas"]), pages, work.references,
+    )
+    updated_pages = {row["pagina"]: row for row in rows}
+    merged = {
+        "paginas": [updated_pages.get(row["pagina"], row) for row in reviewed],
+        "registros": [record for record in ready if _record_page(record) not in pending] + additions,
+        "reconciliacao_anexos": work.inventory + inventory,
+    }
+    return v._validate_block(merged, targets, set(_window(targets, len(pages))), pages)
+
+
+def _summary_schema(min_items, max_items):
     item = _object({
         "texto": {"type": "string", "minLength": 1, "maxLength": SUMMARY_ITEM_LIMIT},
         "ids_eventos": {"type": "array", "items": {"type": "string"},
                         "minItems": 1, "maxItems": SUMMARY_REFERENCES},
     })
-    schema = _object({"sintese": {"type": "array", "items": item,
-                                  "minItems": min_items, "maxItems": max_items}})
-    result = request([
-        {"role": "system", "content": SUMMARY_INSTRUCTIONS},
-        {"role": "user", "content": v._json({"partes": inputs}).decode()},
-    ], schema)
+    return _object({"sintese": {"type": "array", "items": item,
+                              "minItems": min_items, "maxItems": max_items}})
+
+
+def _eligible_records(parts):
+    return {record["id"] for _, records, _, _ in parts for record in records
+            if record["destino"] in {"incluido", "pendente"}}
+
+
+def _apply_completions(parts, ranges, pages, work, supplements):
+    if (not isinstance(supplements, list) or len(supplements) != len(work)
+            or any(not isinstance(item, dict) or type(item.get("parte")) is not int for item in supplements)
+            or {item["parte"] for item in supplements} != set(work)):
+        raise v.StructureValidationError("complementos_invalidos", "/complementos", supplements,
+                                         {"partes_pendentes": sorted(work)})
+    completed = list(parts)
+    for item in supplements:
+        number = item["parte"]
+        completed[number - 1] = _complete_part(parts[number - 1], ranges[number - 1], pages, work[number], item)
+    return completed
+
+
+def _consolidate(parts, ranges, pages, base, request, diagnose):
+    inputs = [{"paginas": reviewed, "registros": [record for record in records if not _review_pending(record)],
+               "reconciliacao_anexos": inventory} for reviewed, records, inventory, _ in parts]
+    data = {"partes": inputs}
+    result = None
     try:
+        work = {}
+        for number, (part, targets) in enumerate(zip(parts, ranges), 1):
+            completion = _plan_completion(part, number, targets, pages)
+            if completion is not None:
+                work[number] = completion
+        eligible = _eligible_records(parts)
+        schema = _summary_schema(int(bool(eligible)), SUMMARY_ITEMS if eligible else 0)
+        messages = [{"role": "system", "content": SUMMARY_INSTRUCTIONS}]
+        if work:
+            supplement = output_schema()
+            supplement["properties"]["parte"] = {"type": "integer", "enum": list(work)}
+            supplement["required"].append("parte")
+            schema = _summary_schema(0, SUMMARY_ITEMS)
+            schema["properties"]["complementos"] = _array(supplement)
+            schema["required"].append("complementos")
+            data["pendencias"] = [completion.source for completion in work.values()]
+            messages = [base[0], base[-1], {"role": "system", "content": COMPLETION_INSTRUCTIONS}]
+        result = request([*messages, {"role": "user", "content": v._json(data).decode()}], schema)
+        if work:
+            parts = _apply_completions(parts, ranges, pages, work, result.get("complementos"))
+        eligible = _eligible_records(parts)
+        min_items = int(bool(eligible))
+        max_items = SUMMARY_ITEMS if eligible else 0
         items = result.get("sintese")
         if not isinstance(items, list) or not min_items <= len(items) <= max_items:
             raise v.StructureValidationError("sintese_invalida", "/sintese", items, "Lista de itens conforme o esquema.")
@@ -286,10 +448,12 @@ def _consolidate(parts, request, diagnose):
                 raise v.StructureValidationError("referencias_sintese_invalidas", f"{path}/ids_eventos", refs,
                                                  "IDs distintos de fichas incluídas ou pendentes já validadas.")
             summary.append({"texto": " ".join(text.split()), "ids_eventos": refs})
-        return summary
-    except v.StructureValidationError as exc:
-        reference = diagnose({"falha": exc.diagnostic, "partes_validadas": inputs, "resposta_rejeitada": result})
-        raise v.AnvisaError(f"VALIDAÇÃO: síntese final do Luna rejeitada. Diagnóstico: {reference}.") from None
+        return parts, summary
+    except (v.StructureValidationError, v.EvidenceValidationError) as exc:
+        reference = diagnose({"falha": exc.diagnostic, "partes_validadas": inputs,
+                              "pendencias": data.get("pendencias", []), "resposta_rejeitada": result})
+        label = "consolidação final" if "pendencias" in data else "síntese final"
+        raise v.AnvisaError(f"VALIDAÇÃO: {label} do Luna rejeitada. Diagnóstico: {reference}.") from None
 
 
 def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diagnostic_sink):
@@ -325,7 +489,7 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
     if middle < page_count:
         ranges.append(list(range(middle + 1, page_count + 1)))
     parts = [_part(pages, targets, base, request, diagnose) for targets in ranges]
-    summary = _consolidate(parts, request, diagnose)
+    parts, summary = _consolidate(parts, ranges, pages, base, request, diagnose)
     reviewed = [row for part in parts for row in part[0]]
     records = [record for part in parts for record in part[1]]
     page_ids = {number: [] for number in pages}

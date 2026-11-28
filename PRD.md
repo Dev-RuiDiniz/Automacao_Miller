@@ -1158,9 +1158,16 @@ a ordem e o número de chamadas ao modelo.
 
 O modelo retorna JSON estruturado com todo o contrato V8, incluindo justificativa
 nas fichas completas, IDs no inventário e observações de cobertura de até
-96 caracteres. Depois de validar todas as partes, o renderizador envia as
-respostas aprovadas em uma chamada final de síntese. A síntese cita IDs de
-fichas incluídas ou pendentes e integra o PDF único e o relatório Markdown.
+96 caracteres. Após a conferência das duas respostas, a chamada final recebe
+ambas as análises. Quando houver páginas com revisão incompleta, a mesma
+chamada também recebe o Markdown dessas páginas e o contexto necessário para
+fechar a cobertura e o inventário. Fichas verificadas são preservadas. Rascunhos
+com evidência inválida em páginas declaradas pendentes só podem entrar no
+resultado por meio de nova conferência da fonte na consolidação.
+
+A cobertura integral e os complementos passam pela validação antes da geração
+do PDF. Lacunas técnicas remanescentes interrompem a tentativa. A síntese
+cita IDs de fichas incluídas ou pendentes e integra o PDF único e o relatório Markdown.
 As fichas e evidências validadas permanecem no relatório e no pacote de
 verificação. A conferência dos IDs confirma o vínculo com as fichas, e a
 interpretação permanece sujeita à conferência humana.

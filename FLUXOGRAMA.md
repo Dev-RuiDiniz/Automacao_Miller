@@ -91,7 +91,7 @@ flowchart TD
     LFIRST -- Segunda faixa disponível --> LSECOND[Analisar e validar a segunda faixa]
     LFIRST -- Documento de uma página --> LSUM
     LSECOND -- Inválida --> X
-    LSECOND -- Validada --> LSUM[Enviar respostas validadas ao Luna para sintetizar]
+    LSECOND -- Conferida --> LSUM[Consolidar respostas e fechar pendências na chamada final]
     LSUM -- Inválida --> X
     LSUM -- Validada --> V8
     OR -- Anvisa V8 Terra legado --> CPAI[Carregar e revalidar progresso privado da análise]
@@ -170,6 +170,7 @@ flowchart TD
 - **Checkpoint ausente ou alterado:** mostra erro de armazenamento/integridade e bloqueia a retomada. A conferência também ocorre antes do despacho pelo botão.
 - **Citação não encontrada, com página errada ou diferente do original:** no Ollama aparece como pendente; no V8 o bloco precisa ser corrigido antes de gerar o PDF.
 - No **Luna**, o modelo indica o início e o fim de cada bloco por referências numeradas. O renderizador confere as páginas e a ordem dos limites e recupera os trechos originais. Nas demais citações, uma diferença só de espaçamento permite recuperar uma única versão literal da página indicada. Referência inválida ou citação ausente ou ambígua interrompe a tentativa com diagnóstico.
+- Quando o **Luna** declara revisão incompleta, a chamada final reúne as duas respostas e o Markdown das páginas a conferir. O renderizador preserva as fichas verificadas e valida os complementos antes de gerar o PDF único.
 - No **Terra**, o renderizador guarda campo, página, motivo, evidência e resposta em diagnóstico privado associado à tentativa. Pede uma única correção direcionada por grupo. Se falhar novamente, encerra com referência segura no histórico. Uma coincidência após normalizar espaços continua rejeitada.
 - **Estrutura V8 inválida:** identifica campo, valor recebido e condição esperada no diagnóstico privado. Excluídos e duplicados aceitam `justificativa` compacta; incluídos e pendentes exigem `justificativa_destino` e ficha completa. O histórico de novas falhas preserva mensagem e descrição do n8n.
 - **Lote V8 parcial:** solicita grupos pequenos desde a primeira chamada, reduz alvos densos e salva os eventos completos. Fichas em revisão ficam separadas e são priorizadas na continuação, preservando IDs, evidências e versões anteriores. Uma pendência explícita mantém o trabalho aberto mesmo com rótulo revisada. Ao completar 32 chamadas, o checkpoint é revalidado e o lote continua automaticamente, sem renovar os orçamentos de correção ou falta de progresso. Duas respostas sem progresso ou excesso de contexto interrompem com checkpoint guardado. A meta de 90 minutos não interrompe a duração total da análise.

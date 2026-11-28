@@ -1155,7 +1155,13 @@ do inventário, inclusive para indicar o início e o fim dos blocos. Um
 intervalo de evidência pode atravessar páginas consecutivas enviadas.
 O renderizador recupera o trecho literal de cada página do Markdown,
 confere a ordem dos limites e valida as páginas permitidas antes da síntese.
-Referência inválida interrompe a análise com diagnóstico.
+Referência inválida interrompe a tentativa com diagnóstico nos blocos
+revisados, na consolidação ou se o escopo não puder ser comprovado. Nas
+análises iniciais, um rascunho com referência inválida pode ser descartado
+quando todo seu escopo pertence a
+páginas já declaradas pendentes e há evidência numerada independente que
+comprova o escopo. O diagnóstico identifica o descarte. A terceira
+chamada deve conferir novamente essas páginas na fonte.
 
 Uma evidência pode atravessar linhas vazias quando o intervalo ainda contém
 texto documental. Se a lista de páginas de um bloco for omitida, o

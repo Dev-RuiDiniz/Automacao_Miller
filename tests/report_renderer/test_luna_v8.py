@@ -380,6 +380,107 @@ def test_luna_rejeita_limites_sem_referencia_valida(monkeypatch, diagnostics_roo
     assert diagnostic["resposta_rejeitada"]["reconciliacao_anexos"][0]["limites"] == limits
 
 
+@pytest.mark.parametrize(("case", "fatal"), [
+    ("ficha_pendente", None),
+    ("bloco_pendente", None),
+    ("ficha_fora_da_janela", "referencia_evidencia_invalida"),
+    ("ficha_fora_da_origem", "referencia_evidencia_invalida"),
+    ("vinculo_ambiguo", "referencia_evidencia_invalida"),
+    ("vinculo_revisado_com_acento", "referencia_evidencia_invalida"),
+    ("bloco_revisado", "referencia_limite_invalida"),
+    ("limites_sem_ancora_valida", "referencia_limite_invalida"),
+    ("limite_fora_do_bloco", "referencia_limite_invalida"),
+    ("escopo_descontinuo", "referencia_limite_invalida"),
+    ("complemento_invalido", "referencia_limite_invalida"),
+])
+def test_luna_quarentena_rascunho_pendente_sem_validar_referencias_ausentes(monkeypatch, diagnostics_root, case, fatal):
+    calls = []
+    eligible_block = case in {"bloco_pendente", "complemento_invalido"}
+    record = full_record(2)
+    record["paginas_origem"] = [2, 3]
+    record["evidencias"] = [{"trecho_ref": {"inicio": "P2-L2"}}]
+    for field in v.FIELDS:
+        record[field]["evidencias"] = record["evidencias"]
+    invalid_record = {
+        "ficha_fora_da_janela": "P7-L99", "ficha_fora_da_origem": "P4-L99",
+        "ficha_pendente": "P3-L99", "vinculo_ambiguo": "P3-L99", "vinculo_revisado_com_acento": "P3-L99",
+        "bloco_pendente": "P3-L99", "complemento_invalido": "P3-L99",
+    }.get(case)
+    if invalid_record:
+        record["ato"]["evidencias"] = [{"trecho_ref": {"inicio": invalid_record}}]
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == [5, 6, 7, 8]:
+            return response(targets)
+        if targets is None:
+            work, = data["pendencias"]
+            assert work["paginas_alvo"] == [2, 3]
+            assert "## Página 3" in work["markdown_documental"]
+            first = data["partes"][0]
+            assert first["registros"] == []
+            assert bool(first["reconciliacao_anexos"]) is not eligible_block
+            supplement = response([2, 3], [full_record(2)])
+            if case == "complemento_invalido":
+                supplement["reconciliacao_anexos"][0]["limites"]["fim"] = "P3-L101"
+            return {"sintese": [{"texto": "Evento conferido na fonte.", "ids_eventos": [record["id"]]}],
+                    "complementos": [dict(supplement, parte=1)]}
+
+        result = response(targets, [record])
+        for row in result["paginas"]:
+            if row["pagina"] in {2, 3}:
+                row["estado"] = "pendente"
+        block = response([2, 3], [record])["reconciliacao_anexos"][0]
+        block.update(estado_revisao="pendente", pendencias=["Revisar a unidade na fonte."])
+        block["unidades_fonte"][0]["evidencias"] = [{"trecho_ref": {"inicio": "P2-L2"}}]
+        if eligible_block:
+            block["limites"]["fim"] = "P3-L101"
+            block["unidades_fonte"][0]["evidencias"][0]["trecho_ref"]["fim"] = "P3-L101"
+        if case == "bloco_revisado":
+            block.update(estado_revisao="revisada", pendencias=[])
+            block["limites"]["fim"] = "P3-L101"
+        if case == "limites_sem_ancora_valida":
+            block["limites"] = {"inicio": "P2-L100", "fim": "P3-L101"}
+        if case in {"limite_fora_do_bloco", "escopo_descontinuo"}:
+            block["limites"]["fim"] = "P4-L101"
+            if case == "escopo_descontinuo":
+                block["paginas"] = [2, 4]
+        result["reconciliacao_anexos"] = [block]
+        if case == "vinculo_ambiguo":
+            result["reconciliacao_anexos"].append(dict(block))
+        if case == "vinculo_revisado_com_acento":
+            shared = response([2, 3])["reconciliacao_anexos"][0]
+            shared["unidades_fonte"][0]["ids_eventos"] = ["ANV8-P2-Á"]
+            result["reconciliacao_anexos"].append(shared)
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(8)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    documents = [json.loads(path.read_text()) for path in diagnostics_root.rglob("ANV8D-*.json")]
+    if not fatal or case == "complemento_invalido":
+        assert calls == [[1, 2, 3, 4], [5, 6, 7, 8], None]
+        notice, = [document for document in documents if "rascunhos_rejeitados" in document]
+        assert "resposta_rejeitada" not in notice and "bloco" not in notice
+        entry, = notice["rascunhos_rejeitados"]
+        assert entry["paginas"] == [2, 3]
+        assert "P3-L99" in entry["referencias_nao_resolvidas"]
+        if eligible_block:
+            assert "P3-L101" in entry["referencias_nao_resolvidas"]
+    else:
+        assert calls == [[1, 2, 3, 4]]
+    if fatal:
+        assert result.status_code == 422
+        rejected, = [document for document in documents if "falha" in document]
+        assert rejected["falha"]["motivo"] == fatal
+        assert "report_pdf_base64" not in result.json()
+    else:
+        assert result.status_code == 200, result.text
+        assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+
+
 @pytest.mark.parametrize("case", ["comprovada", "comprovada_no_complemento", "sem_evidencia", "sobreposta",
                                  "pagina_intermediaria_omitida"])
 def test_luna_confere_pagina_compartilhada_por_blocos_vizinhos(monkeypatch, diagnostics_root, case):

@@ -7068,3 +7068,24 @@ o JSON de 1.568.457 para 1.475.183 bytes sem modificar o Markdown.
 Os 75 testes de Luna e balanceamento e a suíte Python com 500
 aprovações passaram. A nova imagem ficou saudável e o acesso direto ao
 modelo respondeu HTTP 200 antes de iniciar a execução real 123.
+
+Na primeira chamada da execução 123, o Luna devolveu 126 páginas de
+cobertura, 115 declaradas como analisadas e 11 pendentes, além de 28
+fichas. A expansão de uma evidência rejeitou a referência a uma linha
+além da numeração da página, dentro de uma das fichas pendentes.
+O diagnóstico foi gerado antes de enviar a segunda faixa.
+
+O mesmo fim inexistente foi usado no limite do bloco pendente e numa
+unidade vinculada. Uma reprodução isolou o bloco, confirmou que todo
+seu escopo já estava pendente e excluiu as seis fichas que dependiam
+dele da entrada validada. O restante da primeira resposta passou com
+126 páginas de cobertura, 22 fichas, quatro blocos e 335 evidências.
+As páginas do bloco ficaram entre os alvos da consolidação.
+
+O descarte só se aplica a rascunhos das análises iniciais. As páginas
+precisam estar pendentes, o bloco precisa ter limite comprovado na
+janela e os vínculos com as fichas devem ser exclusivos. O diagnóstico
+privado registra páginas e localizadores. A consolidação continua
+exigindo todas as referências válidas. Os 86 testes de Luna e
+balanceamento e a suíte com 511 aprovações passaram. O renderizador
+ficou saudável e a execução real 125 começou pelo Markdown salvo.

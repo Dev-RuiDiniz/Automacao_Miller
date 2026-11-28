@@ -70,6 +70,8 @@ usa apenas duas referências, inicio e fim, no formato P<página>-L<linha>. Por 
 a linha [7] sob ## Página 3 tem referência P3-L7. Use linhas numeradas das páginas
 do próprio bloco, em ordem de início e fim. Inclua em paginas todas as páginas do
 intervalo, mesmo quando blocos vizinhos usam linhas distintas da mesma página.
+Escolha somente números exibidos na página citada e confira os dois extremos.
+Se faltarem evidências numeradas para conferir uma unidade, indique a pendência.
 O sistema recupera o texto original dos limites. Para uma evidência de ficha ou
 do inventário, selecione o trecho
 com {"trecho_ref":{"inicio":"P3-L7"}}. Se abranger várias linhas, use também
@@ -604,12 +606,151 @@ def _pending_unit_scope(result, raw, record_index, identifier, scope, targets, r
     return set()
 
 
+def _pending_pages(rows):
+    return {row["pagina"] for row in rows if isinstance(row, dict)
+            and row.get("estado") == "pendente" and type(row.get("pagina")) is int}
+
+
+def _draft_position(reference, scope):
+    match = (re.fullmatch(r"P([1-9][0-9]*)-L([1-9][0-9]*)", reference)
+             if isinstance(reference, str) and len(reference) <= 32 else None)
+    if match and int(match[1]) in scope:
+        return int(match[1]), int(match[2])
+    return None
+
+
+def _draft_evidence(node, scope, references):
+    evidenced, missing = set(), set()
+    for item in v._walk(node):
+        if "trecho_ref" not in item:
+            if {"pagina", "trecho_literal"} <= item.keys():
+                return None  # A quarentena exige as coordenadas originais da janela enviada.
+            continue
+        locator = item["trecho_ref"]
+        if (set(item) != {"trecho_ref"} or not isinstance(locator, dict)
+                or not {"inicio"} <= locator.keys() <= {"inicio", "fim"}):
+            return None
+        first = locator["inicio"]
+        last = locator.get("fim", first)
+        start, end = _draft_position(first, scope), _draft_position(last, scope)
+        if start is None or end is None or start > end:
+            return None
+        for reference in (first, last):
+            if reference not in references:
+                missing.add(reference)
+            elif any(character.isalnum() for character in references[reference][2]):
+                evidenced.add(references[reference][0])
+    return evidenced, missing
+
+
+def _draft_id_page(identifier):
+    match = (re.fullmatch(r"ANV8-P([1-9][0-9]{0,8})-[A-Za-z0-9-]+", identifier)
+             if isinstance(identifier, str) else None)
+    return int(match[1]) if match else None
+
+
+def _draft_record_proof(record, scope, references):
+    origins = record.get("paginas_origem")
+    if (not isinstance(origins, list) or not origins or any(type(page) is not int for page in origins)
+            or len(origins) != len(set(origins)) or not set(origins) <= scope):
+        return None
+    page = _draft_id_page(record["id"])
+    evidence = _draft_evidence(record, set(origins), references)
+    if page in origins and evidence is not None and page in evidence[0]:
+        return origins, evidence[1]
+    return None
+
+
+def _draft_block_ids(block):
+    if not isinstance(block, dict) or not isinstance(block.get("unidades_fonte"), list):
+        return None
+    ids = []
+    for unit in block["unidades_fonte"]:
+        linked = unit.get("ids_eventos") if isinstance(unit, dict) else None
+        if not isinstance(linked, list) or any(not isinstance(identifier, str) for identifier in linked):
+            return None
+        ids.extend(linked)
+    return ids
+
+
+def _draft_block_proof(block, pending, references):
+    pages = block.get("paginas")
+    limits = block.get("limites")
+    if (block.get("estado_revisao") != "pendente" or not isinstance(pages, list) or not pages
+            or any(type(page) is not int or page not in pending for page in pages)
+            or pages != list(range(pages[0], pages[-1] + 1))
+            or not isinstance(limits, dict) or set(limits) != {"inicio", "fim"}):
+        return None
+    scope = set(pages)
+    first, last = limits["inicio"], limits["fim"]
+    start, end = _draft_position(first, scope), _draft_position(last, scope)
+    if start is None or end is None or start[0] != pages[0] or end[0] != pages[-1] or start > end:
+        return None
+    verified_limits = {ref for ref in (first, last) if ref in references}
+    if (not verified_limits or any(not any(character.isalnum() for character in references[ref][2])
+                                   for ref in verified_limits)):
+        return None
+    evidence = _draft_evidence(block, scope, references)
+    if evidence is None:
+        return None
+    return scope, evidence[1].union({first, last} - verified_limits)
+
+
+def _quarantine_pending_references(result, targets, sent, references):
+    rows, records, inventory = (result.get(key) for key in ("paginas", "registros", "reconciliacao_anexos"))
+    if not all(isinstance(items, list) for items in (rows, records, inventory)):
+        return result, []
+    pending = _pending_pages(rows).intersection(targets, sent)
+    if not pending:
+        return result, []
+    linked_ids = [_draft_block_ids(block) for block in inventory]
+    occurrences = Counter(_canonical_event_id(identifier) for ids in linked_ids if ids is not None
+                          for identifier in ids)
+    by_id = {}
+    for index, record in enumerate(records):
+        identifier = record.get("id") if isinstance(record, dict) else None
+        if isinstance(identifier, str):
+            by_id.setdefault(_canonical_event_id(identifier), []).append(index)
+    dropped_records, dropped_blocks, notices = set(), set(), []
+    for index, (block, ids) in enumerate(zip(inventory, linked_ids)):
+        if ids is None:
+            continue
+        proof = _draft_block_proof(block, pending, references)
+        if proof is None:
+            continue
+        scope, missing = proof
+        if any(occurrences[identifier] != 1 or _draft_id_page(identifier) not in scope
+               or len(by_id.get(identifier, [])) > 1 for identifier in ids):
+            continue
+        linked = [by_id[identifier][0] for identifier in ids if identifier in by_id]
+        proofs = {i: _draft_record_proof(records[i], scope, references) for i in linked}
+        if missing:
+            if any(value is None for value in proofs.values()):
+                continue
+            dropped_blocks.add(index)
+            dropped_records.update(linked)
+            absent = missing.union(*(value[1] for value in proofs.values()))
+            notices.append({"tipo": "bloco", "indice": index, "paginas": sorted(scope),
+                            "referencias_nao_resolvidas": sorted(absent), "fichas_afetadas": len(linked)})
+        else:
+            for record_index, proof in proofs.items():
+                if proof is None or not proof[1]:
+                    continue
+                dropped_records.add(record_index)
+                origins, absent = proof
+                notices.append({"tipo": "ficha", "indice": record_index, "paginas": sorted(origins),
+                                "referencias_nao_resolvidas": sorted(absent)})
+    if not notices:
+        return result, []
+    return dict(result, registros=[record for i, record in enumerate(records) if i not in dropped_records],
+                reconciliacao_anexos=[block for i, block in enumerate(inventory) if i not in dropped_blocks]), notices
+
+
 def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
     rows, records = result.get("paginas"), result.get("registros")
     if not isinstance(rows, list) or not isinstance(records, list):
         return
-    pending = {row["pagina"] for row in rows if isinstance(row, dict)
-               and row.get("estado") == "pendente" and type(row.get("pagina")) is int}
+    pending = _pending_pages(rows)
     target_set = set(targets)
     deferred_pages = set()
     verified = []
@@ -692,6 +833,7 @@ def _part(pages, targets, base, request, diagnose):
     window = _window(targets, len(pages))
     data, references = _input(pages, targets, window)
     result = request([*base, {"role": "user", "content": v._json(data).decode()}], output_schema())
+    rejected_drafts = {}
     try:
         requested = result.get("contexto_necessario")
         if (result.keys() == {"contexto_necessario"} and isinstance(requested, list) and requested
@@ -702,13 +844,21 @@ def _part(pages, targets, base, request, diagnose):
         if result.get("contexto_necessario") or result.get("buscas_necessarias") or result.get("impedimento"):
             raise v.StructureValidationError("luna_contexto_ou_impedimento", "/", result,
                                              "Parte concluída com o contexto fornecido.")
-        return _validate_part(result, targets, set(window), pages, references, allow_pending=True)
+        sent = set(window)
+        result, notices = _quarantine_pending_references(result, targets, sent, references)
+        if notices:
+            rejected_drafts["rascunhos_rejeitados"] = notices
+        checked = _validate_part(result, targets, sent, pages, references, allow_pending=True)
+        if rejected_drafts:
+            diagnose(rejected_drafts)
+        return checked
     except (v.StructureValidationError, v.EvidenceValidationError) as exc:
         reference = diagnose({
             "falha": exc.diagnostic,
             "bloco": {"paginas_alvo": targets, "paginas_enviadas": list(window),
                       "markdown_documental": data["markdown_documental"]},
             "resposta_rejeitada": result,
+            **rejected_drafts,
         })
         raise v.AnvisaError(f"VALIDAÇÃO: parte {targets[0]}–{targets[-1]} do Luna rejeitada. Diagnóstico: {reference}.") from None
 

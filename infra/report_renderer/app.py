@@ -704,9 +704,13 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
     token = os.environ.get("INTERNAL_API_TOKEN", "")
     if not token or not x_internal_token or not hmac.compare_digest(token.encode(), x_internal_token.encode()):
         raise HTTPException(status_code=403, detail="Acesso interno necessário.")
-    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    provider = os.environ.get("ANVISA_V8_PROVIDER", "openrouter").strip()
+    if provider not in {"openrouter", "openai"}:
+        raise HTTPException(status_code=503, detail="IA: ANVISA_V8_PROVIDER inválido.")
+    key_name = "OPENAI_API_KEY" if provider == "openai" else "OPENROUTER_API_KEY"
+    key = os.environ.get(key_name, "").strip()
     if not key:
-        raise HTTPException(status_code=503, detail="IA: configure OPENROUTER_API_KEY no servidor.")
+        raise HTTPException(status_code=503, detail=f"IA: configure {key_name} no ambiente do renderizador.")
     markdown = payload.get("markdown")
     page_count = payload.get("page_count")
     expected_hash = payload.get("markdown_sha256")
@@ -729,6 +733,8 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
     model = os.environ.get("ANVISA_V8_MODEL", "").strip() or luna_v8.MODEL
     if model not in {anvisa_v8.MODEL, luna_v8.MODEL}:
         raise HTTPException(status_code=503, detail="IA: ANVISA_V8_MODEL inválido.")
+    if provider == "openai" and model != luna_v8.MODEL:
+        raise HTTPException(status_code=503, detail="IA: o modo OpenAI local requer o modelo GPT-6 Luna.")
     try:
         source_hash = hashlib.sha256(markdown.encode()).hexdigest()
         identity = incremental.identity(source_hash, page_count)
@@ -738,7 +744,7 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
             writer = diagnostics.DiagnosticWriter(source_hash, context)
             if model == luna_v8.MODEL:
                 records, coverage = luna_v8.analyze(markdown, page_count, expected_hash, key, timeout,
-                                                   diagnostic_sink=writer)
+                                                   provider=provider, diagnostic_sink=writer)
             else:
                 records, coverage = anvisa_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                      diagnostic_sink=writer, checkpoint_store=checkpoint)
@@ -768,7 +774,7 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
         "report_pdf_sha256": hashlib.sha256(pdf).hexdigest(),
         "bundle_base64": base64.b64encode(bundle).decode("ascii"),
         "bundle_sha256": hashlib.sha256(bundle).hexdigest(),
-        "report_context": {"provider": "openrouter", "model": model,
+        "report_context": {"provider": provider, "model": coverage["modelo"],
                            "prompt_sha256": anvisa_v8.PROMPT_HASH, "source_sha256": expected_hash,
                            "pages_analyzed": page_count, "pdf": checks,
                             "analysis_checkpoint": coverage["processamento_incremental"],

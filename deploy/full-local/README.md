@@ -6,15 +6,44 @@ Docker `miller-full-local`, banco e dados do n8n próprios e volume privado
 
 ## Configuração
 
-Para testar Luna em um protocolo sintético novo, selecione
-`ANVISA_REPORT_PROVIDER=openrouter` no `.env` local. O Compose fixa
-`openai/gpt-6-luna`. O Luna usa duas faixas
-com sobreposição e gera um PDF único após validar ambas. Uma falha encerra
-a tentativa sem correção automática. Os checkpoints Terra ficam guardados
-para auditoria.
-
 Preencha o `.env` protegido seguindo `.env.example` e
-[o guia da stack](../README.md). Para analisar pelo OpenRouter, configure:
+[o guia da stack](../README.md). As senhas, os tokens e as URLs de exemplo da
+stack também precisam ser configurados. Use `http://pdf-converter:8080` para
+o conversor e `http://n8n:5678/webhook/automacao-regulatoria-internal` para o
+webhook de entrada. O hash da senha da landing fica entre aspas simples no `.env`.
+
+O Luna analisa duas faixas de páginas em sequência, valida cada resposta e
+usa a chamada final para sintetizar o resultado. O renderizador monta um PDF
+único com a síntese e as fichas. Documentos de uma página passam por uma
+análise e uma síntese. Uma falha interrompe a tentativa.
+
+### API direta da OpenAI
+
+Na raiz do repositório, adicione sua chave ao `.env` local, com permissão `600`:
+
+```dotenv
+OPENAI_API_KEY=sua-chave-de-api
+```
+
+Use a chave de um projeto da organização da API que tem os créditos. O
+complemento seleciona `gpt-6-luna`, envia a chave somente ao renderizador
+e reutiliza a rota Anvisa V8 já publicada no workflow. Para iniciar ou
+atualizar a stack de desenvolvimento, rode na raiz:
+
+```bash
+docker compose -f docker-compose.yml -f deploy/full-local/compose.yml -f deploy/full-local/openai.compose.yml up -d --build --wait
+```
+
+Abra a [landing local](http://127.0.0.1:18085), envie um PDF sintético novo
+com pelo menos duas páginas e confira a síntese no **Baixar relatório PDF**.
+Em uma stack nova, importe e publique os workflows como indicado em
+[Acessos e workflows](#acessos-e-workflows). Use os mesmos três arquivos Compose
+ao operar nesse modo. A stack de produção usa a configuração do Compose da raiz.
+
+### OpenRouter
+
+Para analisar pelo OpenRouter com os dois arquivos Compose padrão da stack
+local, configure:
 
 ```dotenv
 ANVISA_REPORT_PROVIDER=openrouter
@@ -29,17 +58,10 @@ docker compose -f docker-compose.yml -f deploy/full-local/compose.yml up -d --no
 ```
 
 Use `OPENROUTER_TIMEOUT_SECONDS=0` no `.env` protegido para desabilitar o prazo
-global da análise e da espera HTTP do n8n. Noventa minutos é meta de desempenho,
-não motivo para encerrar o documento. Cada chamada ao provedor continua com
-timeout de 360 segundos e as proteções contra ciclos sem progresso permanecem.
-Falhas temporárias recebem até três tentativas, com esperas de 5 e 15 segundos;
-uma janela de 32 chamadas continua automaticamente pelo checkpoint validado.
-Ao mudar esse valor, recrie renderizador e n8n com os dois arquivos Compose.
-
-As senhas, os tokens e as URLs de exemplo também precisam ser configurados.
-Use `http://pdf-converter:8080` para o conversor e
-`http://n8n:5678/webhook/automacao-regulatoria-internal` para o webhook de entrada.
-O hash da senha da landing precisa ficar entre aspas simples no `.env`.
+global da análise e da espera HTTP do n8n com qualquer provedor V8. Cada chamada
+tem limite de até 360 segundos. O caminho legado Terra usa checkpoints e tem
+política própria de retentativa. Ao alterar o prazo, recrie renderizador e n8n
+com os arquivos Compose usados para iniciar a stack.
 
 O complemento publica a landing somente em `127.0.0.1:18085` e desabilita o
 atributo `Secure` do cookie nesse ambiente HTTP local. O n8n permanece em
@@ -56,7 +78,8 @@ docker compose -f docker-compose.yml -f deploy/full-local/compose.yml ps
 - [Landing e painel](http://127.0.0.1:18085).
 - [n8n](http://127.0.0.1:25678).
 
-Use sempre os dois arquivos Compose para administrar esta stack. Para parar
+Use os dois arquivos Compose indicados abaixo e acrescente o complemento
+`-f deploy/full-local/openai.compose.yml` quando usar a API direta. Para parar
 sem remover os contêineres ou volumes:
 
 ```bash
@@ -68,8 +91,8 @@ docker compose -f docker-compose.yml -f deploy/full-local/compose.yml stop
 Na preparação de 11/11/2026, os acessos locais gerados foram guardados em
 `.env.local-access`, ignorado pelo Git e protegido com permissão `600`.
 Abra esse arquivo no editor para consultar os campos da landing e do n8n.
-A aplicação recebe somente o hash da senha da landing. A chave OpenRouter
-permanece no `.env` e é injetada somente no renderizador.
+A aplicação recebe somente o hash da senha da landing. As chaves de API ficam
+no `.env` protegido e são injetadas somente no renderizador conforme o modo.
 
 Os quatro workflows internos são importados conforme
 [o guia dos workflows](../../workflows/README.md). Para o teste local, publique
@@ -77,7 +100,7 @@ somente processamento e erros, associados à credencial PostgreSQL local.
 Mantenha a reconciliação inativa neste roteiro. Assim que o protocolo ficar
 **Concluído**, use **Baixar relatório PDF** no detalhe para conferir o resultado.
 
-Com OpenRouter selecionado, não é necessário baixar um modelo Ollama. O
+Com a API direta ou o OpenRouter selecionado, não é necessário baixar um modelo Ollama. O
 serviço permanece na stack por ser uma dependência declarada do n8n.
 Comece com documento sintético; um serviço saudável não comprova o resultado
 da análise pela API.
@@ -100,11 +123,10 @@ docker compose -f docker-compose.yml -f deploy/full-local/compose.yml exec -T re
 
 Abra o arquivo encontrado apenas em ambiente privado. Não há rota HTTP para
 baixar diagnósticos, e o volume não é compartilhado com o gateway ou o n8n.
-Não remova volumes ao atualizar o serviço. O prompt V8, o modelo Terra e a
-validação literal continuam os mesmos; a resposta anterior e o diagnóstico
-passam a orientar a única tentativa de correção permitida por grupo.
+Preserve os volumes ao atualizar o serviço. No caminho legado Terra, a resposta
+anterior e o diagnóstico orientam a correção permitida por grupo.
 
-## Retomada incremental do V8
+## Retomada incremental do V8 legado com Terra
 
 O mesmo volume guarda `checkpoints/<identidade>/state.json`, além dos
 diagnósticos. Esses estados privados contêm lotes concluídos e registros

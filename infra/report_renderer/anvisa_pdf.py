@@ -67,6 +67,14 @@ def _details(label: str, data):
         yield f"{label}: {data}"
 
 
+def _synthesis_sections(coverage):
+    if coverage.get("sintese"):
+        yield "subheading", "Síntese da análise", ""
+        for item in coverage["sintese"]:
+            references = ", ".join(item["ids_eventos"])
+            yield "body", f"{item['texto']} (Fichas: {references})", ""
+
+
 def _sections(records: list[dict], coverage: dict, filename: str, warnings: list[str]):
     groups = defaultdict(list)
     for record in records:
@@ -82,6 +90,7 @@ def _sections(records: list[dict], coverage: dict, filename: str, warnings: list
         f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
         f"Excluídos: {counts.get('excluido', 0)}. Representações duplicadas: {counts.get('representacao_duplicada', 0)}."), ""
     yield "body", f"Evidências literais conferidas mecanicamente: {coverage['evidencias_literais_conferidas']}. A análise automatizada é apoio documental e não constitui parecer ou aceite humano.", ""
+    yield from _synthesis_sections(coverage)
 
     def card(record):
         source_pages = ", ".join(map(str, record["paginas_origem"]))
@@ -135,6 +144,7 @@ def _compact_sections(records, coverage, filename, warnings, limit):
     if warnings:
         yield "body", f"Avisos do conversor: {len(warnings)}. Consulte o Markdown para ler os avisos.", ""
     yield "body", "A análise automatizada é apoio documental. Confira as fichas e as páginas da fonte.", ""
+    yield from _synthesis_sections(coverage)
     yield "heading", "Resultados técnicos", ""
     groups = defaultdict(list)
     for record in selected:

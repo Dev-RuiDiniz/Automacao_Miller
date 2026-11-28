@@ -17,6 +17,9 @@ O caminho ativo recebe documentos pela landing privada e mantém os arquivos no
 volume Docker e os metadados no PostgreSQL. O Google Drive permanece apenas nos
 exports históricos; não é parte da entrada nem do processamento atual.
 
+O ambiente de desenvolvimento também pode chamar o GPT-6 Luna diretamente
+pela API da OpenAI usando os créditos da organização de API do desenvolvedor.
+
 O sistema deve receber novos documentos PDF pelo gateway de upload, converter cada documento para Markdown paginado, analisar todas as páginas em lotes e gerar um relatório técnico em Markdown e PDF. O PostgreSQL mantém os metadados e os estados; o volume privado do Docker guarda os arquivos. O painel autenticado libera o download do PDF assim que o workflow conclui o processamento e armazena o arquivo. O sistema confere automaticamente cobertura de páginas e referências literais; a revisão humana permanece opcional e uma referência pendente não bloqueia a conclusão operacional.
 
 A IA deve atuar como ferramenta de apoio técnico à leitura, classificação, organização e geração de relatórios. O sistema deve produzir uma análise automatizada com linguagem e estrutura de especialista sênior, sem se apresentar como autoridade regulatória, advogado, médico ou responsável técnico, nem emitir decisão jurídica, médica ou regulatória definitiva.
@@ -178,13 +181,15 @@ novo artefato/hash e exige nova validação, preservando a fonte anterior para a
 
 A análise local usa Ollama. A configuração `ANVISA_REPORT_PROVIDER=openrouter`
 seleciona o Anvisa V8, com GPT-6 Luna (`openai/gpt-6-luna`) fixado no Compose.
-Ambos usam o [V8 autossuficiente](prompts/chatgpt-anvisa-pdf-v8-autossuficiente.txt)
-inalterado. O Markdown paginado persistido é a única fonte documental em ambos
-os caminhos. No modo OpenRouter não são enviados o PDF bruto, o protocolo, o
-nome do arquivo ou credenciais no conteúdo da solicitação. A integração usa
-blocos de páginas, permite recuperar contexto e valida cobertura, evidências
-literais e reconciliação dos registros. Saída incompleta ou inválida bloqueia
-o relatório V8. A aplicação produz PDF técnico com resumo, resultados por categoria,
+Para desenvolvimento, o [complemento local da OpenAI](deploy/full-local/README.md#api-direta-da-openai)
+usa `gpt-6-luna` com chave de API própria. Os dois provedores usam o
+[V8 autossuficiente](prompts/chatgpt-anvisa-pdf-v8-autossuficiente.txt) nas análises.
+O Markdown paginado persistido é a única fonte documental. O conteúdo enviado
+ao modelo contém apenas dados necessários à análise e à síntese, com referências
+às páginas e fichas. O corpo da solicitação exclui o PDF bruto, o nome do arquivo,
+o protocolo e as credenciais. A aplicação valida cobertura, evidências literais e
+reconciliação dos registros. Saída incompleta ou inválida bloqueia o relatório V8.
+A aplicação produz PDF técnico com resumo, resultados por categoria,
 fichas e pendências, bem como Markdown de consulta e ZIP interno da mesma
 revisão contendo PDF, JSONL, cobertura e verificação. A aprovação humana de um
 PDF anterior não homologa novas respostas do modelo ou da API.
@@ -1017,9 +1022,10 @@ O MVP poderá ser considerado entregue quando:
 4. o Markdown possuir metadados, hash e marcadores de página;
 5. o Markdown for persistido e associado ao PDF de origem;
 6. a análise usar somente o Markdown paginado persistido como fonte documental;
-7. o provedor configurado processar o conteúdo; na opção OpenRouter, usar
-   Terra, o V8 aprovado e apenas o Markdown documental autorizado; uma futura
-   opção NVIDIA exige licença de produção e permissão para o tipo de dado;
+7. o provedor configurado processar o conteúdo. No Anvisa V8 com Luna, analisar
+   sequencialmente as duas faixas do Markdown autorizado, validar cada resposta
+   e gerar a síntese final com os resultados validados. Uma futura opção NVIDIA
+   exige licença de produção e permissão para o tipo de dado;
 8. todas as páginas forem analisadas e os achados temporários forem consolidados;
 9. o relatório for gerado;
 10. o relatório for convertido para PDF;
@@ -1127,21 +1133,28 @@ Persistência PostgreSQL, deduplicação por SHA-256, controle de tentativas,
 reconciliação, classificação de erros e download autenticado somente após
 `concluido` continuam obrigatórios.
 
-## Modelo Anvisa V8 no OpenRouter
+## Análise e síntese Anvisa V8 com Luna
 
-No provedor OpenRouter, a stack Docker do sistema usa somente GPT-6 Luna.
-O Markdown paginado é dividido em duas faixas contíguas,
+O renderizador divide o Markdown paginado persistido em duas faixas contíguas,
 com até duas páginas de sobreposição por lado. A página de início da unidade
-determina a parte responsável pela ficha. Um documento de uma página exige uma
-chamada. O índice de ocorrências literais orienta a leitura sem decidir
-pertinência ou situação regulatória.
+determina a parte responsável pela ficha. O renderizador aguarda e valida a
+resposta da primeira análise antes de enviar a segunda faixa. Para um documento
+de uma página, há apenas uma faixa de análise. O índice de ocorrências literais
+orienta a leitura sem decidir pertinência ou situação regulatória.
 
 O modelo retorna JSON estruturado com todo o contrato V8, incluindo justificativa
 nas fichas completas, IDs no inventário e observações de cobertura de até
-96 caracteres. O renderizador valida cobertura e citações por parte e só gera
-um PDF e um pacote de verificação quando todas as partes passam. Uma falha
-encerra a tentativa sem chamada extra. O modo Luna não reutiliza nem migra
-checkpoints Terra. Esses checkpoints permanecem guardados para auditoria.
+96 caracteres. Depois de validar todas as partes, o renderizador envia as
+respostas aprovadas em uma chamada final de síntese. A síntese cita IDs de
+fichas incluídas ou pendentes e integra o PDF único e o relatório Markdown.
+As fichas e evidências validadas permanecem no relatório e no pacote de
+verificação. A conferência dos IDs confirma o vínculo com as fichas, e a
+interpretação permanece sujeita à conferência humana.
+
+Uma falha interrompe a sequência e impede o registro de relatório concluído.
+A retomada Luna reutiliza o Markdown persistido e refaz as fases de análise
+e síntese quando ainda não houver relatório validado. Os checkpoints Terra
+ficam preservados para a retomada com o modelo original.
 
 ## Decisão de arquitetura híbrida — 2026-10-27
 

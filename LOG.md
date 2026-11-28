@@ -6719,3 +6719,22 @@ O relatório começa com o resumo executivo e apresenta os resultados por
 categoria, com atos, decisões, processos disponíveis e páginas da fonte.
 O formato resumido mantém o teto de 20 páginas. O Markdown e os registros
 integrais continuam disponíveis para conferência privada.
+
+## 2026-11-28 — Analisa as faixas em sequência e sintetiza o Anvisa V8
+
+O Luna aguarda e valida a primeira análise antes de iniciar a segunda.
+O envio final reúne as respostas validadas para gerar a síntese, com IDs de
+fichas de referência. O renderizador apresenta a síntese no Markdown e no
+PDF único, mantendo as fichas, as evidências e o limite de 20 páginas.
+O documento de uma página passa por uma chamada de análise e uma de síntese.
+Falhas interrompem a tentativa. A retomada Luna reutiliza o Markdown salvo;
+o fluxo incremental legado do Terra mantém seus checkpoints.
+
+O complemento Compose da stack local permite testar `gpt-6-luna` diretamente
+pela OpenAI. Ele reutiliza o workflow interno e entrega `OPENAI_API_KEY`
+somente ao renderizador. O teste autenticado com PDF sintético ficou pendente
+da chave do desenvolvedor. Esta alteração de código não foi implantada.
+
+Validação local em 28/11/2026: 450 testes Python, duas suítes JavaScript e
+configuração Compose aprovados. Os testes do renderizador simularam os dois
+provedores, verificaram a ordem das chamadas e reabriram o PDF com a síntese.

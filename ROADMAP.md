@@ -1,6 +1,6 @@
 # ROADMAP.md — plano de execução da Automação Miller
 
-**Atualizado em:** 26 de novembro de 2026
+**Atualizado em:** 28 de novembro de 2026
 **Objetivo:** transformar o estado atual em uma operação segura, validada e aceita pelo responsável operacional.
 
 ## VPS do cliente — verificada em 21/11/2026
@@ -48,6 +48,12 @@ A VPS não foi consultada durante esta atualização de código.
 A implantação na VPS e a retomada do documento do cliente permanecem pendentes.
 
 ## Leitura em um minuto
+
+**28/11/2026 — Anvisa V8 Luna em sequência.** A implementação analisa as duas
+faixas em ordem, valida as respostas e pede a síntese que integra o PDF único.
+O complemento de desenvolvimento aceita `OPENAI_API_KEY` para chamar o
+`gpt-6-luna` direto. O primeiro teste autenticado com PDF sintético segue
+pendente da chave do desenvolvedor. A implantação é uma etapa posterior.
 
 **26/11/2026 — Limite do PDF Anvisa V8.** O renderizador gera uma versão
 resumida quando o conteúdo excede 20 páginas. As fichas integrais permanecem

@@ -276,12 +276,17 @@ Importe o export interno atualizado e associe a credencial PostgreSQL no
 ambiente de homologação. Os exports do Git permanecem inativos.
 
 Depois de persistir o Markdown, o workflow chama a rota interna autenticada
-do renderizador. Na stack Docker, envia o V8 intacto e até duas faixas paginadas
-ao Luna (`openai/gpt-6-luna`), sem PDF bruto nem protocolo. Os checkpoints
-Terra ficam guardados para auditoria.
-O renderizador confere hashes, cobertura, citações e reconciliação do
-inventário antes de escrever o relatório. Em caso de falha, o workflow
-registra o erro e mantém o provedor selecionado.
+do renderizador. Na stack Docker, cada faixa paginada é enviada ao Luna com o
+V8 intacto. O renderizador valida a primeira resposta antes de pedir a segunda
+e confere hashes, cobertura, citações e inventário. A chamada final usa as
+partes validadas para produzir a síntese que entra no PDF único. Para um
+documento de uma página, a análise usa uma faixa e segue para a síntese.
+Em caso de falha, o workflow registra o erro e mantém o provedor selecionado.
+
+O [complemento OpenAI do ambiente local](../deploy/full-local/README.md#api-direta-da-openai)
+usa a mesma rota interna e registra `openai` como provedor e `gpt-6-luna`
+como modelo. Os checkpoints Terra continuam disponíveis para retomada pelo
+modelo original.
 
 O validador aceita `justificativa` nos registros compactos de excluídos e
 representações duplicadas, conforme a seção 6 do V8. Também aceita a chave

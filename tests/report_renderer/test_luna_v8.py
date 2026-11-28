@@ -1,8 +1,12 @@
+import base64
 import hashlib
+import io
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
 from infra.report_renderer import anvisa_v8 as v, luna_v8 as luna
 from infra.report_renderer.app import app
@@ -19,55 +23,87 @@ def _payload(text):
     }
 
 
-def _client(monkeypatch, model=None):
+def _client(monkeypatch, model=None, provider="openrouter"):
     if model is None:
         monkeypatch.delenv("ANVISA_V8_MODEL", raising=False)
     else:
         monkeypatch.setenv("ANVISA_V8_MODEL", model)
+    monkeypatch.setenv("ANVISA_V8_PROVIDER", provider)
     monkeypatch.setenv("INTERNAL_API_TOKEN", "token-sintetico")
     monkeypatch.setenv("OPENROUTER_API_KEY", "chave-sintetica")
+    monkeypatch.setenv("OPENAI_API_KEY", "chave-openai-sintetica")
     return TestClient(app)
 
 
-@pytest.mark.parametrize("model", [None, ""], ids=["ausente", "vazio"])
-def test_luna_padrao_consolida_duas_partes_com_evidencias_de_fronteira(monkeypatch, model):
+@pytest.mark.parametrize(("model", "provider"), [(None, "openrouter"), ("", "openrouter"), (luna.MODEL, "openai")])
+def test_luna_analisa_em_ordem_e_renderiza_sintese_com_evidencias_de_fronteira(monkeypatch, model, provider):
     text = source(8).replace("Evento A4", "Evento A4, processo 25351.004110/2026-19")
     calls = []
+    approved_records = []
+    synthesis_text = "Os dois recortes registram eventos distintos."
+    expected_model = luna.OPENAI_MODEL if provider == "openai" else luna.MODEL
 
-    def request(messages, *_):
-        data = json.loads(messages[-1]["content"])
-        targets = data["paginas_alvo"]
-        calls.append(targets)
-        start = targets[-1] if targets[0] == 1 else targets[0]
-        other = 5 if start == 4 else 4
-        assert f"## Página {other}" in data["markdown_documental"]
-        assert any(item["pagina"] == 4 and item["alvo"] == (start == 4)
-                   for item in data["indice_ocorrencias_literais"])
-        record = full_record(start)
-        record["paginas_origem"] = [4, 5]
-        record["ressalvas"] = [{"pagina": other, "trecho_literal": f"Evento B{other}"}]
-        return response(targets, [record])
+    def request(outbound, *, timeout):
+        payload = json.loads(outbound.data)
+        assert payload["model"] == expected_model
+        assert 0 < timeout <= 360
+        if provider == "openai":
+            assert outbound.full_url == "https://api.openai.com/v1/chat/completions"
+            assert outbound.get_header("Authorization") == "Bearer chave-openai-sintetica"
+            assert payload["store"] is False and payload["reasoning_effort"] == "medium"
+            assert {"provider", "plugins", "reasoning"}.isdisjoint(payload)
+        else:
+            assert outbound.full_url == v.URL
+            assert outbound.get_header("Authorization") == "Bearer chave-sintetica"
+            assert payload["provider"]["allow_fallbacks"] is False and payload["provider"]["data_collection"] == "deny"
+        data = json.loads(payload["messages"][-1]["content"])
+        if "partes" in data:
+            calls.append("síntese")
+            assert list(data) == ["partes"]
+            assert [part["registros"][0] for part in data["partes"]] == approved_records
+            result = {"sintese": [{"texto": synthesis_text, "ids_eventos": [entry["id"] for entry in approved_records]}]}
+        else:
+            targets = data["paginas_alvo"]
+            calls.append(targets)
+            start = targets[-1] if targets[0] == 1 else targets[0]
+            other = 5 if start == 4 else 4
+            assert f"## Página {other}" in data["markdown_documental"]
+            assert any(item["pagina"] == 4 and item["alvo"] == (start == 4)
+                       for item in data["indice_ocorrencias_literais"])
+            record = full_record(start)
+            record["paginas_origem"] = [4, 5]
+            record["ressalvas"] = [{"pagina": other, "trecho_literal": f"Evento B{other}"}]
+            approved_records.append(record)
+            result = response(targets, [record])
+        return io.BytesIO(json.dumps({"model": expected_model, "choices": [
+            {"finish_reason": "stop", "message": {"content": json.dumps(result)}}]}).encode())
 
-    monkeypatch.setattr(luna, "_request", request)
-    result = _client(monkeypatch, model).post("/v1/analyze-anvisa-v8", json=_payload(text),
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=request))
+    result = _client(monkeypatch, model, provider).post("/v1/analyze-anvisa-v8", json=_payload(text),
                                       headers={"X-Internal-Token": "token-sintetico"})
     assert result.status_code == 200, result.text
     output = result.json()
-    assert sorted(calls) == [[1, 2, 3, 4], [5, 6, 7, 8]]
-    assert output["report_context"]["model"] == luna.MODEL
+    assert calls == [[1, 2, 3, 4], [5, 6, 7, 8], "síntese"]
+    assert output["report_context"]["model"] == expected_model
+    assert output["report_context"]["provider"] == provider
     assert output["report_context"]["pdf"]["fichas_no_pdf"] == 2
-    assert output["report_context"]["analysis_checkpoint"]["chamadas"] == 2
+    assert output["report_context"]["analysis_checkpoint"]["chamadas"] == 3
     assert output["report_context"]["references_confirmed"] > 0
+    assert synthesis_text in output["report_markdown"]
+    pdf = PdfReader(io.BytesIO(base64.b64decode(output["report_pdf_base64"])))
+    assert synthesis_text in " ".join(" ".join(page.extract_text().split()) for page in pdf.pages)
 
 
-def test_luna_rejeita_ficha_invalida_sem_terceira_chamada(monkeypatch):
+@pytest.mark.parametrize("invalid_part", [1, 2])
+def test_luna_interrompe_na_primeira_parte_invalida(monkeypatch, invalid_part):
     calls = []
 
-    def request(messages, *_):
+    def request(messages, *_, **_options):
         targets = json.loads(messages[-1]["content"])["paginas_alvo"]
         calls.append(targets)
         record = full_record(targets[0])
-        record.pop("justificativa_destino")
+        if len(calls) == invalid_part:
+            record.pop("justificativa_destino")
         return response(targets, [record])
 
     monkeypatch.setattr(luna, "_request", request)
@@ -75,7 +111,48 @@ def test_luna_rejeita_ficha_invalida_sem_terceira_chamada(monkeypatch):
                                       headers={"X-Internal-Token": "token-sintetico"})
     assert result.status_code == 422
     assert "ANV8D-" in result.json()["detail"]
-    assert len(calls) == 2
+    assert len(calls) == invalid_part
+
+
+def test_luna_rejeita_sintese_com_referencia_nao_validada(monkeypatch):
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        if "partes" in data:
+            return {"sintese": [{"texto": "Surgiu uma ficha sem fonte.", "ids_eventos": ["ANV8-P99-A"]}]}
+        targets = data["paginas_alvo"]
+        return response(targets, [full_record(targets[0])])
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 422
+    assert "síntese final" in result.json()["detail"]
+    assert "ANV8D-" in result.json()["detail"]
+
+
+def test_luna_de_uma_pagina_consolida_sem_fichas(monkeypatch):
+    calls = []
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data)
+        return {"sintese": []} if "partes" in data else response([1])
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source()),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 200, result.text
+    assert result.json()["report_context"]["analysis_checkpoint"]["chamadas"] == 2
+    assert calls[0]["paginas_alvo"] == [1] and len(calls[1]["partes"]) == 1
+
+
+def test_openai_local_exige_a_propria_chave(monkeypatch):
+    client = _client(monkeypatch, provider="openai")
+    monkeypatch.delenv("OPENAI_API_KEY")
+    result = client.post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
+                         headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 503
+    assert "OPENAI_API_KEY" in result.json()["detail"]
 
 
 def test_luna_bloqueia_protocolo_com_checkpoint_terra(monkeypatch):

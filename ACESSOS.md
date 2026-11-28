@@ -135,6 +135,17 @@ ou operação e só é injetada no serviço `report-renderer`. Não guarde o val
 no Git, nos exports do n8n ou no navegador. O administrador do ambiente deve
 configurar e testar a chave; a integração não altera a credencial NVIDIA.
 
+## OpenAI — desenvolvimento do Anvisa V8
+
+Cada desenvolvedor configura `OPENAI_API_KEY` no `.env` ignorado pelo Git, na
+raiz do checkout local, com permissão `600`. O complemento Docker de
+desenvolvimento injeta essa variável somente no `report-renderer`. Consulte
+[a configuração local](deploy/full-local/README.md#api-direta-da-openai).
+Em 28/11/2026, o teste com credencial própria ficou pendente. A validação deste
+incremento usa chaves fictícias e respostas simuladas.
+
+## Diagnósticos privados do Anvisa V8
+
 Os diagnósticos de validação V8 ficam em `/data/diagnostics`, no volume privado
 exclusivo do renderizador. Somente o operador com acesso administrativo ao
 ambiente deve consultá-los e realizar seu backup protegido. Arquivos usam

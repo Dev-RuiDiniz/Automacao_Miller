@@ -13,7 +13,7 @@ A IA ajuda a ler e resumir. Ela não decide o que a empresa deve fazer e não su
 1. Uma pessoa autorizada entra na landing e envia um PDF.
 2. O sistema cria um protocolo e guarda o original em armazenamento privado.
 3. O PDF é convertido para texto organizado por página.
-4. O provedor configurado analisa todas as páginas. Ollama atende o modo local, e o Anvisa V8 no OpenRouter usa Luna.
+4. O provedor configurado analisa todas as páginas. O Anvisa V8 usa Luna para analisar duas faixas em sequência e sintetizar as respostas antes de renderizar o PDF.
 5. O sistema confere se as páginas foram cobertas e se as citações aparecem no texto original.
 6. O sistema monta um relatório em Markdown e PDF.
 7. O operador encontra o relatório no painel e pode conferi-lo.
@@ -120,7 +120,10 @@ configurado, a troca de modelo exige apenas reconstruir e recriar o
 `report-renderer`. Veja os detalhes em
 [workflows/README.md](workflows/README.md#modo-anvisa-v8-com-openrouter).
 
-No V8, blocos densos são reduzidos e grupos pequenos são solicitados desde a
+Para testar o `gpt-6-luna` diretamente com a API da OpenAI e o saldo da sua
+organização de API, veja a [configuração de desenvolvimento](deploy/full-local/README.md#api-direta-da-openai).
+
+No V8 legado com Terra, blocos densos são reduzidos e grupos pequenos são solicitados desde a
 primeira chamada. Eventos completos são salvos; fichas ainda em revisão ficam
 separadas para continuação, com IDs, evidências e histórico preservados.
 Ao completar 32 chamadas no lote, a análise revalida o checkpoint e continua

@@ -22,8 +22,11 @@ possível de escrever um ato. A versão híbrida ainda chama a IA em todos os
 lotes para procurar lacunas e também para escrever o relatório. A checagem
 Python confirma que uma citação aparece no texto, não que sua interpretação
 esteja correta. Essa sequência descreve o v2 híbrido. O v1 também permite
-Anvisa V8 com OpenRouter. Nesse modo, o renderizador envia apenas o Markdown
-paginado autorizado, salva checkpoints privados e pode retomar lotes validados.
+Anvisa V8 com Luna. Nesse modo, o renderizador analisa e valida cada faixa do
+Markdown paginado autorizado em sequência, envia as duas respostas validadas
+para a síntese e monta o PDF consolidado. A API direta da OpenAI é uma opção
+do ambiente local de desenvolvimento. A retomada incremental com checkpoints
+se aplica ao caminho legado Terra.
 O código foi incorporado à `main` em 16/11/2026; isso não significa implantação.
 Os exports ficam inativos no Git. O v2 foi observado publicado na VPS em
 27/10/2026, com falhas de qualidade no teste sintético. O V8 local foi pausado
@@ -82,7 +85,16 @@ flowchart TD
     L -- Não --> X[Registrar erro técnico<br/>Não criar relatório parcial]
     L -- Sim --> M[Guardar Markdown e metadados]
     M --> OR{Workflow e provedor configurados}
-    OR -- OpenRouter --> CPAI[Carregar e revalidar progresso privado da análise]
+    OR -- Anvisa V8 Luna --> LPAR[Dividir Markdown em duas faixas com sobreposição]
+    LPAR --> LFIRST[Analisar e validar a primeira faixa]
+    LFIRST -- Inválida --> X
+    LFIRST -- Segunda faixa disponível --> LSECOND[Analisar e validar a segunda faixa]
+    LFIRST -- Documento de uma página --> LSUM
+    LSECOND -- Inválida --> X
+    LSECOND -- Validada --> LSUM[Enviar respostas validadas ao Luna para sintetizar]
+    LSUM -- Inválida --> X
+    LSUM -- Validada --> V8
+    OR -- Anvisa V8 Terra legado --> CPAI[Carregar e revalidar progresso privado da análise]
     CPAI -- Erro de integridade --> X
     CPAI -- Análise já concluída --> V8
     CPAI -- Lotes pendentes --> DENS[Selecionar lote menor ou próximo grupo de eventos]
@@ -112,7 +124,7 @@ flowchart TD
     CONTIA -- Não --> X
     LOT -- Sim --> FINIA{Todos os lotes concluídos?}
     FINIA -- Não --> DENS
-    FINIA -- Sim --> V8[Montar PDF com índice, fichas e ZIP de verificação]
+    FINIA -- Sim --> V8[Montar PDF, fichas e ZIP de verificação]
     V8 --> W
     OR -- Ollama --> M1[Gateway relê o Markdown persistido]
     M1 --> M2[Localizar termos, identificadores, datas e durações literais]

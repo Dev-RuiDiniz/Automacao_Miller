@@ -60,6 +60,8 @@ inventário usam referências a linhas numeradas para vincular página e trecho
 à fonte, incluindo os limites dos blocos.
 Se alguma faixa declarar cobertura incompleta, a chamada de consolidação
 leva as pendências e as páginas da fonte necessárias para fechar a revisão.
+As análises distinguem páginas-alvo e contexto. Um pedido isolado por
+páginas já enviadas deixa a faixa pendente para essa mesma consolidação.
 O renderizador normaliza acentos nos identificadores de ficha e reconhece
 inventário pendente sem estado explícito quando o bloco declara pendências.
 O teste sintético no renderizador com a API direta confirmou três chamadas e

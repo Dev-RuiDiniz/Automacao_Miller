@@ -1142,6 +1142,11 @@ resposta da primeira análise antes de enviar a segunda faixa. Para um documento
 de uma página, há apenas uma faixa de análise. O índice de ocorrências literais
 orienta a leitura sem decidir pertinência ou situação regulatória.
 
+Cada análise recebe a lista de páginas-alvo, páginas enviadas e páginas de
+contexto. Se a resposta contiver apenas um pedido por páginas já enviadas,
+a faixa fica pendente para a chamada final. O renderizador valida a cobertura
+da faixa na consolidação antes de gerar o PDF.
+
 O Luna usa referências às linhas numeradas para as evidências das fichas e
 do inventário, inclusive para indicar o início e o fim dos blocos. Uma
 citação pode abranger linhas consecutivas da mesma página. O renderizador

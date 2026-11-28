@@ -6849,3 +6849,25 @@ o Luna pela API direta da OpenAI. Na execução 101, o modelo devolveu apenas
 um pedido pela página 100, já incluída nas páginas 1 a 101 enviadas na
 primeira chamada. O fluxo parou antes da validação de fichas e da segunda
 análise.
+
+## 2026-11-28 — Encaminha pedidos por contexto já enviado à consolidação
+
+As chamadas iniciais do Luna informam separadamente quais páginas são alvo
+e quais servem de contexto. Quando uma resposta solicita apenas páginas
+já enviadas, o renderizador registra a faixa como pendente. A chamada
+final recebe a faixa para conferência e mantém o total de três chamadas.
+Pedidos por páginas fora da janela ou com valores inválidos são rejeitados.
+
+Os testes sintéticos reproduziram a falha e verificaram a correção nas duas
+faixas, inclusive a abertura do PDF único. A suíte Python teve 461 casos
+aprovados em contêiner. Os 15 contratos que exigiam Node.js foram cobertos
+pelos 32 testes de contrato no host. A reprodução offline da execução 101
+preservou a janela entregue e selecionou a primeira faixa para a chamada
+final. O renderizador atualizado ficou saudável na stack local.
+
+O reprocessamento autorizado pela API direta da OpenAI gerou a execução
+103. O Luna entregou a primeira faixa em JSON com cobertura declarada e
+referências a linhas. A validação identificou um intervalo de evidência
+com início em linha vazia do Markdown, sem rótulo na janela enviada. O
+mesmo inventário omitiu a lista de páginas de um bloco com ambos os
+limites declarados.

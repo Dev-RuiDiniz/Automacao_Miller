@@ -350,6 +350,63 @@ def test_luna_nao_presume_revisao_de_inventario_sem_estado_nem_pendencias(monkey
     assert json.loads(path.read_text())["falha"]["motivo"] == "inventario_nao_revisado"
 
 
+@pytest.mark.parametrize("pending_part", [1, 2])
+def test_luna_consolida_pedido_de_pagina_de_contexto_ja_enviada(monkeypatch, pending_part):
+    calls = []
+    ranges = [list(range(1, 5)), list(range(5, 9))]
+    context_pages = [5, 4]
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        calls.append(data)
+        if "partes" in data:
+            assert [part["paginas"][0]["pagina"] for part in data["partes"]] == [1, 5]
+            pending = data["partes"][pending_part - 1]
+            assert all(row["estado"] == "pendente" for row in pending["paginas"])
+            assert pending["registros"] == []
+            work, = data["pendencias"]
+            assert work["parte"] == pending_part
+            assert work["paginas_alvo"] == ranges[pending_part - 1]
+            assert context_pages[pending_part - 1] in work["paginas_contexto"]
+            return {"complementos": [{"parte": pending_part, **response(work["paginas_alvo"])}],
+                    "sintese": []}
+        number = len(calls)
+        targets = data["paginas_alvo"]
+        assert targets == ranges[number - 1]
+        if number == pending_part:
+            return {"contexto_necessario": [context_pages[number - 1]]}
+        return response(targets)
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(8)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 200, result.text
+    assert len(calls) == 3
+    assert calls[0]["paginas_enviadas"] == list(range(1, 7))
+    assert calls[0]["paginas_contexto"] == [5, 6]
+    assert calls[1]["paginas_contexto"] == [3, 4]
+    with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+        coverage = json.loads(bundle.read("cobertura_anvisa_v8.json"))
+        assert [row["pagina"] for row in coverage["paginas"] if row["estado"] == "analisada"] == list(range(1, 9))
+        assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
+
+
+@pytest.mark.parametrize("requested", [[8], [99], [True], ["5"]])
+def test_luna_rejeita_pedido_de_contexto_que_nao_foi_enviado(monkeypatch, diagnostics_root, requested):
+    calls = []
+
+    def request(messages, *_, **_options):
+        calls.append(messages)
+        return {"contexto_necessario": requested}
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(8)),
+                                     headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 422 and len(calls) == 1
+    path, = diagnostics_root.rglob("ANV8D-*.json")
+    assert json.loads(path.read_text())["falha"]["motivo"] == "luna_contexto_ou_impedimento"
+
+
 @pytest.mark.parametrize("completion", ["valida", "cobertura_pendente", "ficha_preservada_duplicada"])
 def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagnostics_root, completion):
     calls = []

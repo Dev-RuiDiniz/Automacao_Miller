@@ -7018,3 +7018,30 @@ omite páginas intermediárias. A suíte completa registrou 495 aprovações
 no contêiner, com 15 testes dependentes de Node.js cobertos pelos contratos
 no host. O renderizador local ficou saudável e a execução real 117
 começou pelo Markdown já salvo.
+
+A execução 117 recebeu HTTP 502 do renderizador após falha de transporte
+na chamada à OpenAI. O contêiner permaneceu saudável, sem reinício nem
+falta de memória. O diagnóstico existente não identifica o subtipo da
+falha. Uma consulta de metadados do mesmo contêiner confirmou DNS, TLS
+e acesso ao modelo com HTTP 200. A execução 119 foi despachada a partir
+do Markdown salvo após essa verificação.
+
+A execução 119 ficou ativa por 6min03s e terminou com a mesma mensagem
+de transporte, antes da geração do PDF. O tempo coincide com o teto de
+360 segundos aplicado pelo cliente por chamada. A stack local confirmou
+que o prazo total do renderizador estava desativado. Os dados da tentativa
+não registram a fase da conexão nem o subtipo da exceção, então a relação
+com o teto permanece uma hipótese. Na consulta pública de 28/11/2026,
+o painel da OpenAI indicava operação normal no agregado.
+
+O teto passou a 600 segundos nas análises densas e consolidações com
+pendências pela API direta. As outras chamadas mantêm 360 segundos.
+Cada chamada respeita o tempo restante do prazo total quando configurado.
+O diagnóstico de transporte registra categoria, etapa da conexão,
+número da chamada e respostas anteriores, sem corpo ou credenciais.
+Nenhuma chamada é reenviada dentro da mesma tentativa.
+
+Os 73 testes de Luna e balanceamento, a suíte completa com 498 aprovações
+e os 32 contratos no host passaram. O renderizador corrigido ficou
+saudável, a OpenAI respondeu HTTP 200 na consulta de metadados e a
+execução real 121 começou pelo Markdown salvo.

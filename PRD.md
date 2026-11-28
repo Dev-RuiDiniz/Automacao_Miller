@@ -1214,6 +1214,10 @@ Na API direta da OpenAI, as análises densas e a consolidação com pendências
 dispõem de esforço e limite de saída maiores. A consolidação com pendências
 usa esforço maior que as análises iniciais densas. As métricas disponíveis
 ficam registradas na cobertura ou no diagnóstico privado.
+As chamadas diretas mais pesadas podem esperar até 600 segundos cada,
+limitadas ao tempo restante do prazo total configurado. Se houver falha
+de transporte, o diagnóstico privado registra a fase e a categoria da
+falha. A tentativa é interrompida sem repetir a chamada no mesmo processamento.
 
 Uma falha interrompe a sequência e impede o registro de relatório concluído.
 A retomada Luna reutiliza o Markdown persistido e refaz as fases de análise

@@ -1,9 +1,11 @@
 """Análise sequencial e síntese do relatório Anvisa V8 com Luna."""
 
+import errno
 import hashlib
 import json
 import re
 import socket
+import ssl
 import time
 import unicodedata
 import uuid
@@ -26,6 +28,8 @@ SUMMARY_ITEMS = 6
 SUMMARY_ITEM_LIMIT = 500
 SUMMARY_REFERENCES = 8
 DENSE_REQUEST_BYTES = 512 * 1024
+REQUEST_TIMEOUT = 360
+DENSE_OPENAI_TIMEOUT = 600
 LARGE_EVIDENCE_BYTES = 1024
 PROCESS = re.compile(r"\d{5}\.\d{6}/\d{4}-\d{2}")
 ANALYSIS_INSTRUCTIONS = """Retorne apenas um objeto JSON conforme o esquema.
@@ -177,7 +181,40 @@ def _input(pages, targets, window):
     return data, references
 
 
-def _request(messages, key, timeout, *, provider, schema):
+_TRANSPORT_CODES = {
+    errno.ETIMEDOUT: "timeout",
+    errno.ECONNABORTED: "conexao",
+    errno.ECONNREFUSED: "conexao",
+    errno.ECONNRESET: "conexao",
+    errno.EPIPE: "conexao",
+    errno.EHOSTUNREACH: "conexao",
+    errno.ENETUNREACH: "conexao",
+}
+
+
+class _TransportError(v.AnvisaError):
+    def __init__(self, provider, phase, timeout, exception):
+        cause = exception.reason if isinstance(exception, URLError) else exception
+        code = cause.errno if isinstance(cause, OSError) else None
+        failure = {"etapa": phase, "motivo": "transporte_indeterminado"}
+        if isinstance(cause, socket.gaierror):
+            failure["motivo"] = "dns"
+        elif isinstance(cause, ssl.SSLError):
+            failure["motivo"] = "tls"
+        elif type(code) is int and code in _TRANSPORT_CODES:
+            failure.update(motivo=_TRANSPORT_CODES[code], codigo=errno.errorcode[code])
+        elif isinstance(cause, TimeoutError):
+            failure["motivo"] = "timeout"
+        elif isinstance(cause, ConnectionError):
+            failure["motivo"] = "conexao"
+        elif isinstance(cause, HTTPProtocolError):
+            failure["motivo"] = "http_incompleto"
+        self.diagnostic = failure
+        self.timeout = timeout
+        super().__init__(f"IA: falha de conexão ou tempo limite na chamada ao Luna via {provider}.")
+
+
+def _request(messages, key, remaining, *, provider, schema):
     direct = provider == "openai"
     model = OPENAI_MODEL if direct else MODEL
     provider_name = "OpenAI" if direct else "OpenRouter"
@@ -190,6 +227,8 @@ def _request(messages, key, timeout, *, provider, schema):
             effort = "xhigh"
         elif dense_analysis:
             effort = "high"
+    limit = DENSE_OPENAI_TIMEOUT if direct and effort != "medium" else REQUEST_TIMEOUT
+    timeout = limit if remaining is None else min(remaining, limit)
     payload = {
         "model": model, "messages": messages, "stream": False,
         "max_completion_tokens": 48000 if effort == "medium" else 96000,
@@ -210,15 +249,17 @@ def _request(messages, key, timeout, *, provider, schema):
     request = Request(OPENAI_URL if direct else v.URL, data=v._json(payload), headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
     }, method="POST")
+    stage = "abertura"
     try:
         with build_opener(v._NoRedirect()).open(request, timeout=timeout) as response:
+            stage = "leitura"
             body = json.loads(response.read(8 * 1024 * 1024 + 1))
     except HTTPError as exc:
         status = exc.code
         exc.close()
         raise v.AnvisaError(f"IA: {provider_name} retornou HTTP {status} para o Luna.") from None
-    except (URLError, socket.timeout, OSError, HTTPProtocolError):
-        raise v.AnvisaError(f"IA: falha de conexão ou tempo limite na chamada ao Luna via {provider_name}.") from None
+    except (OSError, HTTPProtocolError) as exc:
+        raise _TransportError(provider_name, stage, timeout, exc) from None
     except (ValueError, UnicodeError):
         raise v.AnvisaError("IA: resposta HTTP do Luna inválida.") from None
     try:
@@ -947,14 +988,35 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
     model = OPENAI_MODEL if provider == "openai" else MODEL
     deadline = time.monotonic() + timeout if timeout else None
     metrics = []
+    responses_received = 0
 
     def request(messages, schema):
-        remaining = deadline - time.monotonic() if deadline is not None else 360
-        if remaining <= 0:
+        nonlocal responses_received
+        started = time.monotonic()
+        remaining = deadline - started if deadline is not None else None
+        if remaining is not None and remaining <= 0:
             raise v.AnvisaError("IA: prazo total da análise Luna atingido.")
-        result = _request(messages, key, min(remaining, 360), provider=provider, schema=schema)
+        try:
+            result = _request(messages, key, remaining, provider=provider, schema=schema)
+        except _TransportError as exc:
+            properties = schema["properties"]
+            phase = "analise_parcial"
+            if "complementos" in properties:
+                phase = "consolidacao"
+            elif "registros" not in properties:
+                phase = "sintese"
+            reference = diagnose({
+                "falha": exc.diagnostic,
+                "chamada": {"numero": responses_received + 1, "fase": phase,
+                            "respostas_anteriores": responses_received, "timeout_segundos": round(exc.timeout, 3),
+                            "duracao_segundos": round(time.monotonic() - started, 3)},
+            })
+            raise v.AnvisaError(f"{exc} Diagnóstico: {reference}.") from None
+        responses_received += 1
         if measurement := getattr(result, "metrics", None):
             metrics.append(measurement)
+        if deadline is not None and time.monotonic() >= deadline:
+            raise v.AnvisaError("IA: prazo total da análise Luna atingido.")
         return result
 
     def diagnose(details):

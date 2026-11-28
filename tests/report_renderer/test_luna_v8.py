@@ -1,8 +1,10 @@
 import base64
+import errno
 import hashlib
 import io
 import json
 from types import SimpleNamespace
+from urllib.error import URLError
 from zipfile import ZipFile
 
 import pytest
@@ -75,6 +77,91 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
     assert result.metrics["prompt_tokens"] == 123
     assert result.metrics["completion_tokens"] == 456
     assert result.metrics["reasoning_tokens"] == 321
+
+
+@pytest.mark.parametrize(("failed_call", "reason", "stage", "phase", "error_code", "expected_timeout"), [
+    (1, "conexao", "abertura", "analise_parcial", "ECONNREFUSED", 360),
+    (3, "timeout", "leitura", "consolidacao", "ETIMEDOUT", 600),
+])
+def test_luna_registra_diagnostico_privado_de_transporte_sem_repetir_chamada(
+    monkeypatch, diagnostics_root, failed_call, reason, stage, phase, error_code, expected_timeout,
+):
+    calls = []
+    secret = "chave-openai-sintetica"
+
+    class DelayedRead(io.BytesIO):
+        def read(self, *args):
+            raise TimeoutError(errno.ETIMEDOUT, secret)
+
+    def open_request(outbound, *, timeout):
+        payload = json.loads(outbound.data)
+        data = json.loads(payload["messages"][-1]["content"])
+        calls.append((data.get("paginas_alvo"), timeout))
+        if len(calls) == failed_call:
+            if stage == "abertura":
+                raise URLError(ConnectionRefusedError(errno.ECONNREFUSED, secret))
+            return DelayedRead()
+        pages = data["paginas_alvo"]
+        result = response(pages) if pages == [1] else {"contexto_necessario": [2]}
+        return io.BytesIO(json.dumps({"model": luna.OPENAI_MODEL, "choices": [{
+            "finish_reason": "stop", "message": {"content": json.dumps(result)},
+        }]}).encode())
+
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    monkeypatch.setenv("OPENROUTER_TIMEOUT_SECONDS", "0")
+    result = _client(monkeypatch, provider="openai").post(
+        "/v1/analyze-anvisa-v8", json=_payload(source(2)), headers={"X-Internal-Token": "token-sintetico"},
+    )
+    assert result.status_code == 502
+    assert len(calls) == failed_call
+    assert calls[-1][1] == expected_timeout
+    path, = diagnostics_root.rglob("ANV8D-*.json")
+    raw = path.read_text()
+    assert secret not in raw and secret not in result.text
+    assert "Evento" not in raw
+    document = json.loads(raw)
+    assert document["diagnostic_id"] in result.json()["detail"]
+    assert document["falha"] == {"motivo": reason, "etapa": stage, "codigo": error_code}
+    assert document["chamada"]["fase"] == phase
+    assert document["chamada"]["numero"] == failed_call
+    assert document["chamada"]["respostas_anteriores"] == failed_call - 1
+    assert document["chamada"]["timeout_segundos"] == expected_timeout
+    assert len(document["metricas_chamadas"]) == failed_call - 1
+
+
+def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
+    calls = []
+    elapsed = iter([200, 500, 650])
+    now = 0
+    extra = "Linha sintética de tamanho conhecido. " * 17_000
+    text = source(2).replace("Evento A1\n", f"Evento A1\n{extra}\n").replace("Evento A2\n", f"Evento A2\n{extra}\n")
+
+    def open_request(outbound, *, timeout):
+        nonlocal now
+        payload = json.loads(outbound.data)
+        data = json.loads(payload["messages"][-1]["content"])
+        pages = data.get("paginas_alvo")
+        calls.append((pages, timeout))
+        now = next(elapsed)
+        if pages == [1]:
+            result = response(pages)
+        elif pages == [2]:
+            result = {"contexto_necessario": [2]}
+        else:
+            result = {"sintese": [], "complementos": [dict(response([2]), parte=2)]}
+        return io.BytesIO(json.dumps({"model": luna.OPENAI_MODEL, "choices": [{
+            "finish_reason": "stop", "message": {"content": json.dumps(result)},
+        }]}).encode())
+
+    monkeypatch.setattr(luna, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    monkeypatch.setenv("OPENROUTER_TIMEOUT_SECONDS", "700")
+    result = _client(monkeypatch, provider="openai").post(
+        "/v1/analyze-anvisa-v8", json=_payload(text), headers={"X-Internal-Token": "token-sintetico"},
+    )
+    assert result.status_code == 200, result.text
+    assert calls == [([1], 600), ([2], 500), (None, 200)]
+    assert result.json()["report_context"]["analysis_checkpoint"]["chamadas"] == 3
 
 
 def test_luna_reduz_evidencia_longa_na_sintese_e_preserva_literal_no_pacote(monkeypatch):

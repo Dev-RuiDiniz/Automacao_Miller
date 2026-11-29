@@ -7229,3 +7229,24 @@ aprovações passaram. Um teste fictício inicial na nova imagem falhou
 no transporte. A consulta de metadados confirmou o acesso e a repetição
 somente do teste fictício concluiu em streaming. Em seguida iniciou-se
 a execução real 141 pelo Markdown salvo.
+
+Na execução 141, a primeira chamada devolveu resposta completa em
+6min11s. Foram 58.858 tokens de saída, dos quais 16.701 de raciocínio,
+e 54 fichas, oito blocos e 11 páginas pendentes declaradas. A validação
+interrompeu a entrega porque uma unidade do inventário pendente enviou
+início e fim de um intervalo numerado em ordem inversa.
+
+O replay isolou a unidade com intervalo invertido em bloco já
+pendente. Uma das âncoras era a fronteira da unidade seguinte.
+A validação do restante revelou 19 fichas analisadas que citavam
+uma página ausente das origens declaradas. A unidade vinculada não
+comprovava o trecho dessa página. A instrução passou a exigir todas
+as páginas efetivamente citadas na origem, inclusive as de contexto,
+e a conferência do vínculo do cabeçalho com a unidade.
+
+A regra de rascunho registra os dois extremos na ordem que recebeu
+e inclui a página pendente na revisão. O replay continuou a rejeitar
+as demais fichas que não comprovavam a origem. Os 147 testes de
+Luna e balanceamento e a suíte com 572 aprovações passaram. O
+renderizador ficou saudável e a execução real 143 começou pelo
+Markdown salvo.

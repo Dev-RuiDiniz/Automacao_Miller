@@ -59,6 +59,10 @@ Preserve as citações integrais nas fichas e no inventário, mesmo com observa�
 Copie valores técnicos do esquema literalmente, inclusive incluido sem acento.
 Use letras sem acento, dígitos e hífens nos sufixos dos IDs de ficha.
 Preencha justificativa_destino e todos os campos obrigatórios nas fichas completas.
+Inclua em paginas_origem todas as páginas usadas como evidência da ficha, inclusive
+as de contexto quando um cabeçalho, ato ou decisão anterior sustentar a unidade.
+Confirme na fonte que o cabeçalho se aplica à unidade. Se houver dúvida, indique
+a pendência. Mantenha a página de início da unidade no ID.
 Confira cada ocorrência indicada no índice e também procure atos sem processo identificado.
 Em indice_ocorrencias_literais, as chaves são páginas. Cada linha do índice
 começa pelo número da linha seguido pelos identificadores encontrados nela.
@@ -85,7 +89,8 @@ O sistema recupera o texto original dos limites. Para uma evidência de ficha ou
 do inventário, selecione o trecho
 com {"trecho_ref":{"inicio":"P3-L7"}}. Se abranger várias linhas, use também
 "fim" dentro de trecho_ref. O intervalo pode cruzar páginas consecutivas
-enviadas. Escolha somente as linhas necessárias para sustentar o campo.
+enviadas. Escolha extremos da mesma unidade em ordem crescente e somente as
+linhas necessárias para sustentar o campo.
 O sistema recupera a citação literal por página. Use esse formato em todas
 as evidências, inclusive listas e anexos.
 """
@@ -810,8 +815,11 @@ def _draft_position(reference, scope):
     return None
 
 
-def _draft_evidence(node, scope, references):
+def _draft_evidence(node, scope, references, *, reversal_proof=None):
     evidenced, missing = set(), set()
+    inverted, supported = set(), set()
+    if reversal_proof is not None:
+        lower, upper, unit_pages = reversal_proof
     for item in v._walk(node):
         if "trecho_ref" not in item:
             if {"pagina", "trecho_literal"} <= item.keys():
@@ -824,14 +832,29 @@ def _draft_evidence(node, scope, references):
         first = locator["inicio"]
         last = locator.get("fim", first)
         start, end = _draft_position(first, scope), _draft_position(last, scope)
-        if start is None or end is None or start > end:
+        if start is None or end is None:
             return None
+        if start > end:
+            if (reversal_proof is None or start[0] != end[0] or start[0] not in unit_pages
+                    or not lower <= end < start <= upper
+                    or not all(ref in references and any(c.isalnum() for c in references[ref][2])
+                               for ref in (first, last))):
+                return None
+            inverted.add((first, last))
+            continue
+        complete_unit_evidence = (reversal_proof is not None and lower <= start <= end <= upper
+                                  and start[0] == end[0] and start[0] in unit_pages
+                                  and first in references and last in references)
         for reference in (first, last):
             if reference not in references:
                 missing.add(reference)
             elif any(character.isalnum() for character in references[reference][2]):
                 evidenced.add(references[reference][0])
-    return evidenced, missing
+                if complete_unit_evidence:
+                    supported.add(reference)
+    if any(supported.isdisjoint(pair) for pair in inverted):
+        return None
+    return evidenced, missing, inverted
 
 
 def _draft_id_page(identifier):
@@ -881,10 +904,25 @@ def _draft_block_proof(block, pending, references):
     if (not verified_limits or any(not any(character.isalnum() for character in references[ref][2])
                                    for ref in verified_limits)):
         return None
-    evidence = _draft_evidence(block, scope, references)
+    own_fields = {key: value for key, value in block.items() if key != "unidades_fonte"}
+    evidence = _draft_evidence(own_fields, scope, references)
     if evidence is None:
         return None
-    return scope, evidence[1].union({first, last} - verified_limits)
+    missing = evidence[1].union({first, last} - verified_limits)
+    inverted = set()
+    for unit in block["unidades_fonte"]:
+        origins = unit.get("paginas_origem")
+        reversal_proof = None
+        if (unit.get("destino") == "pendente" and verified_limits == {first, last}
+                and isinstance(origins, list) and origins
+                and all(type(page) is int and page in scope for page in origins)):
+            reversal_proof = start, end, set(origins)
+        evidence = _draft_evidence(unit, scope, references, reversal_proof=reversal_proof)
+        if evidence is None:
+            return None
+        missing.update(evidence[1])
+        inverted.update(evidence[2])
+    return scope, missing, inverted
 
 
 def _quarantine_pending_references(result, targets, sent, references):
@@ -909,20 +947,23 @@ def _quarantine_pending_references(result, targets, sent, references):
         proof = _draft_block_proof(block, pending, references)
         if proof is None:
             continue
-        scope, missing = proof
+        scope, missing, inverted = proof
         if any(occurrences[identifier] != 1 or _draft_id_page(identifier) not in scope
                or len(by_id.get(identifier, [])) > 1 for identifier in ids):
             continue
         linked = [by_id[identifier][0] for identifier in ids if identifier in by_id]
         proofs = {i: _draft_record_proof(records[i], scope, references) for i in linked}
-        if missing:
+        if missing or inverted:
             if any(value is None for value in proofs.values()):
                 continue
             dropped_blocks.add(index)
             dropped_records.update(linked)
             absent = missing.union(*(value[1] for value in proofs.values()))
-            notices.append({"tipo": "bloco", "indice": index, "paginas": sorted(scope),
-                            "referencias_nao_resolvidas": sorted(absent), "fichas_afetadas": len(linked)})
+            notice = {"tipo": "bloco", "indice": index, "paginas": sorted(scope),
+                      "referencias_nao_resolvidas": sorted(absent), "fichas_afetadas": len(linked)}
+            if inverted:
+                notice["intervalos_invertidos"] = [{"inicio": first, "fim": last} for first, last in sorted(inverted)]
+            notices.append(notice)
         else:
             for record_index, proof in proofs.items():
                 if proof is None or not proof[1]:

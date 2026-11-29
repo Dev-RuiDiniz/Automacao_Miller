@@ -837,6 +837,87 @@ def test_luna_quarentena_rascunho_pendente_sem_validar_referencias_ausentes(monk
         assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
 
 
+@pytest.mark.parametrize("case", ["pendente", "bloco_revisado", "pagina_analisada", "unidade_revisada",
+                                 "sem_ancora_independente", "fora_dos_limites", "fora_da_unidade",
+                                 "entre_paginas", "fora_da_janela", "vinculo_duplicado", "ancora_sem_texto",
+                                 "complemento"])
+def test_luna_quarentena_intervalo_invertido_sem_ordenar_ancoras(monkeypatch, diagnostics_root, case):
+    calls = []
+    draft = full_record(2, pending=True)
+    draft["destino"] = "pendente"
+    draft["evidencias"] = [{"trecho_ref": {"inicio": "P2-L2"}}]
+    for field in v.FIELDS:
+        draft[field]["evidencias"] = draft["evidencias"]
+
+    def pending_block():
+        pages = [2, 3] if case == "entre_paginas" else [2]
+        block = response(pages, [draft])["reconciliacao_anexos"][0]
+        block.update(estado_revisao="pendente", pendencias=["Conferir a unidade."])
+        unit = block["unidades_fonte"][0]
+        first = {"entre_paginas": "P3-L3", "fora_da_janela": "P7-L3"}.get(case, "P2-L3")
+        unit.update(destino="incluido" if case == "unidade_revisada" else "pendente",
+                    paginas_origem=[3] if case == "fora_da_unidade" else pages,
+                    evidencias=[{"trecho_ref": {"inicio": "P2-L4" if case == "sem_ancora_independente" else "P2-L2"}},
+                                {"trecho_ref": {"inicio": first, "fim": "P2-L2"}}])
+        if case == "bloco_revisado":
+            block.update(estado_revisao="revisada", pendencias=[])
+        if case == "fora_dos_limites":
+            block["limites"]["fim"] = "P2-L2"
+        if case == "vinculo_duplicado":
+            block["unidades_fonte"].append(dict(unit))
+        return block
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == [5, 6, 7, 8]:
+            return response(targets)
+        if targets is None:
+            work, = data["pendencias"]
+            assert work["paginas_alvo"] == [2]
+            assert data["partes"][0]["registros"] == []
+            assert data["partes"][0]["reconciliacao_anexos"] == []
+            supplement = response([2], [full_record(2)])
+            if case == "complemento":
+                supplement["reconciliacao_anexos"] = [pending_block()]
+            return {"complementos": [dict(supplement, parte=1)],
+                    "sintese": [{"texto": "Unidade conferida na fonte.", "ids_eventos": [draft["id"]]}]}
+
+        result = response(targets, [draft])
+        result["reconciliacao_anexos"] = [pending_block()]
+        if case != "pagina_analisada":
+            result["paginas"][1]["estado"] = "pendente"
+        if case == "entre_paginas":
+            result["paginas"][2]["estado"] = "pendente"
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    text = source(8).replace("Evento B2", "---") if case == "ancora_sem_texto" else source(8)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(text),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    documents = [json.loads(path.read_text()) for path in diagnostics_root.rglob("ANV8D-*.json")]
+    if case in {"pendente", "complemento"}:
+        assert calls == [[1, 2, 3, 4], [5, 6, 7, 8], None]
+        notice, = [document for document in documents if "rascunhos_rejeitados" in document]
+        assert "resposta_rejeitada" not in notice
+        entry, = notice["rascunhos_rejeitados"]
+        assert entry["paginas"] == [2] and entry["fichas_afetadas"] == 1
+        assert entry["referencias_nao_resolvidas"] == []
+        assert entry["intervalos_invertidos"] == [{"inicio": "P2-L3", "fim": "P2-L2"}]
+    else:
+        assert calls == [[1, 2, 3, 4]]
+    if case == "pendente":
+        assert result.status_code == 200, result.text
+        assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+    else:
+        assert result.status_code == 422
+        assert "report_pdf_base64" not in result.json()
+        failure, = [document["falha"] for document in documents if "falha" in document]
+        expected = "referencia_evidencia_invalida" if case == "fora_da_janela" else "intervalo_evidencia_invalido"
+        assert failure["motivo"] == expected
+
+
 @pytest.mark.parametrize("case", ["comprovada", "comprovada_no_complemento", "sem_evidencia", "sobreposta",
                                  "pagina_intermediaria_omitida"])
 def test_luna_confere_pagina_compartilhada_por_blocos_vizinhos(monkeypatch, diagnostics_root, case):

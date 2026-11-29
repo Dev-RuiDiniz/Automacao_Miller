@@ -1164,6 +1164,11 @@ quando todo seu escopo pertence a
 páginas já declaradas pendentes e há evidência numerada independente que
 comprova o escopo. O diagnóstico identifica o descarte. A terceira
 chamada deve conferir novamente essas páginas na fonte.
+Um intervalo invertido de unidade pendente só pode seguir para essa
+revisão quando os dois extremos textuais estão na mesma página da
+unidade, dentro dos limites comprovados do bloco, e há uma citação
+ordenada da própria unidade que comprova o escopo. A ordem recebida
+fica registrada no diagnóstico.
 Em um bloco inicial pendente, um separador sem texto pode ter como
 limite a linha textual anterior se o bloco e a unidade comprovarem o
 mesmo trecho e a fonte confirmar que entre eles só havia formatação.
@@ -1179,7 +1184,9 @@ tem um limite válido, sem sobreposição, na mesma página.
 
 Antes de validar a resposta, o renderizador remove acentos dos sufixos dos
 identificadores de ficha e atualiza os vínculos de evento no inventário e
-na síntese. A página do identificador só é corrigida quando diverge da
+na síntese. A lista de origens inclui todas as páginas citadas na ficha,
+inclusive páginas de contexto quando a fonte comprova o vínculo com a
+unidade. A página do identificador só é corrigida quando diverge da
 única origem declarada, todas as evidências apontam para essa origem e
 ambas as páginas pertencem à faixa-alvo. Os dados e as evidências seguem
 pela validação literal. Colisão ou vínculo ambíguo interrompe a tentativa

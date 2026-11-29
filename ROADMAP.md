@@ -56,6 +56,9 @@ US$ 30. A conclusão depende da geração e checagem do PDF real.
 A execução 165 encerrou após a terceira resposta sem complementos nem
 síntese. O ensaio foi interrompido com US$ 23,54 comprometidos, pois o
 saldo não cobre uma nova sequência equivalente com a reserva final.
+O responsável autorizou US$ 30 adicionais. A execução 167 retomou o
+Markdown salvo com teto cumulativo de US$ 53,538607 e orientação para
+localizar pendências em blocos com limites literais próprios.
 
 **28/11/2026 — Anvisa V8 Luna em sequência.** A implementação analisa as duas
 faixas em ordem, valida as respostas e pede a síntese que integra o PDF único.

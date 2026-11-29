@@ -3,7 +3,7 @@
 from .analysis_checkpoint import AnalysisCheckpoint, CheckpointStorageError
 
 MODEL = "gpt-6.1-terra"
-LIMIT_MICRODOLLARS = 30_000_000
+DEFAULT_LIMIT_MICRODOLLARS = 30_000_000
 MAX_INPUT_TOKENS = 1_050_000
 MAX_OUTPUT_TOKENS = 128_000
 LONG_CONTEXT_TOKENS = 272_000
@@ -25,24 +25,24 @@ def checkpoint_for(submission_id):
 
 
 class TerraBudget:
-    def __init__(self, checkpoint):
+    def __init__(self, checkpoint, limit_microdollars=DEFAULT_LIMIT_MICRODOLLARS):
         self.checkpoint = checkpoint
+        self.limit_microdollars = limit_microdollars
         saved = checkpoint.load()
         if saved is None:
             saved = {"microdolares_comprometidos": 0, "chamadas": 0}
         if (not isinstance(saved, dict) or set(saved) != {"microdolares_comprometidos", "chamadas"}
-                or any(type(value) is not int or value < 0 for value in saved.values())
-                or saved["microdolares_comprometidos"] > LIMIT_MICRODOLLARS):
+                or any(type(value) is not int or value < 0 for value in saved.values())):
             raise CheckpointStorageError("Estado inválido do orçamento do Terra.")
         self.state = saved
 
     def reserve(self, output_limit):
         reservation = _upper_cost(MAX_INPUT_TOKENS, output_limit)
         committed = self.state["microdolares_comprometidos"]
-        if committed + reservation > LIMIT_MICRODOLLARS:
+        if committed + reservation > self.limit_microdollars:
             raise BudgetPaused(
                 f"ORÇAMENTO PAUSADO: teste Terra com US$ {committed / 1_000_000:.2f} "
-                f"comprometidos de US$ 30,00. A próxima chamada requer reservar "
+                f"comprometidos de US$ {self.limit_microdollars / 1_000_000:.2f}. A próxima chamada requer reservar "
                 f"US$ {reservation / 1_000_000:.2f}."
             )
         self._save(committed + reservation, self.state["chamadas"] + 1)

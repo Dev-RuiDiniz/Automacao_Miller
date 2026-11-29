@@ -1245,6 +1245,9 @@ Os IDs seguem reservados para a conferência na terceira chamada.
 A cobertura integral e os complementos passam pela validação antes da geração
 do PDF. Cada análise conclui as verificações permitidas pelo Markdown enviado
 e preserva divergências e ausências documentais como ressalvas fundamentadas.
+Uma pendência deve ficar no menor bloco demonstrável por limites literais.
+Blocos distintos podem compartilhar páginas quando seus intervalos de linhas
+são independentes e nenhuma unidade é dividida.
 Se a terceira chamada tiver complementos, o contrato exige que a cobertura e
 o inventário retornem concluídos. Uma lacuna técnica remanescente pode ser
 informada com parte, páginas e motivo no diagnóstico e interrompe a tentativa.
@@ -1278,7 +1281,9 @@ ficam preservados para a retomada com o modelo original.
 
 O ensaio autorizado com `gpt-6.1-terra` na API direta reutiliza essa
 mesma divisão, validação e consolidação. O complemento local limita o
-ensaio a um protocolo e a US$ 30 acumulados, incluindo novas tentativas.
+ensaio a um protocolo e aplica, por padrão, um teto cumulativo de US$ 30.
+O teto pode ser ajustado quando o responsável aprova um novo valor, com
+as tentativas anteriores preservadas na conta.
 O renderizador persiste uma reserva pelo custo máximo antes de cada
 chamada e recalcula o compromisso pelo uso informado na modalidade
 Standard, usando tarifas conservadoras. Uma falha sem dados de consumo

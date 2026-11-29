@@ -51,6 +51,18 @@ a revisão que pode fazer agora. Registre divergências e ausências documentais
 como ressalvas sustentadas pela fonte. Se uma lacuna técnica impedir a revisão,
 mantenha só as páginas afetadas como pendentes, indique o impedimento específico
 e devolva as fichas e o inventário já conferidos.
+Divida o inventário em blocos com limites literais próprios quando a fonte
+demonstrar trechos independentes. Se uma pendência técnica afetar só um desses
+trechos, declare-o separadamente com os limites, as páginas e as unidades
+afetadas. Preserve cada unidade e todos os seus vínculos. Mantenha íntegro o
+trecho de uma unidade que continua em páginas seguintes. Se blocos independentes
+compartilharem uma página, indique intervalos de linhas distintos e ordenados.
+Use estado_revisao revisada e pendencias vazias para blocos conferidos.
+Use estado_revisao pendente e descreva em pendencias a conferência técnica
+que falta no menor intervalo que a fonte permite comprovar.
+Use referências numeradas e campos compartilhados para aproveitar o espaço
+da resposta e conferir o material recebido. Uma estimativa de tamanho da
+resposta não autoriza adiar a revisão que a fonte permite concluir.
 Resolva as unidades na ordem do Markdown, incluindo as continuações nas
 páginas de contexto. Confira o inventário de cada bloco durante a leitura
 e use o menor intervalo numerado suficiente para comprovar cada unidade.
@@ -163,7 +175,6 @@ def _array(items):
 
 
 def output_schema(*, allow_pending=True):
-    text = {"type": "string"}
     nonempty = {"type": "string", "minLength": 1}
     integer = {"type": "integer"}
     reference = {"type": "string", "pattern": "^P[1-9][0-9]*-L[1-9][0-9]*$"}
@@ -199,8 +210,13 @@ def output_schema(*, allow_pending=True):
     limits = _object({"inicio": reference, "fim": reference})
     limits["additionalProperties"] = False
     inventory = _object({"estado_revisao": {"enum": review_states},
-                         "unidades_fonte": _array(unit), "pendencias": {**_array(text), **technical_pending},
+                         "unidades_fonte": _array(unit), "pendencias": {**_array(nonempty), **technical_pending},
                          "paginas": {**_array(integer), "minItems": 1}, "limites": limits})
+    if allow_pending:
+        inventory["anyOf"] = [
+            {"properties": {"estado_revisao": {"enum": ["revisada"]}, "pendencias": {"maxItems": 0}}},
+            {"properties": {"estado_revisao": {"enum": ["pendente"]}, "pendencias": {"minItems": 1}}},
+        ]
     inventory["properties"]["evidencias"] = _array(evidence)
     page = _object({"pagina": integer, "estado": {"enum": page_states},
                     "observacao": {**nonempty, "maxLength": OBSERVATION_LIMIT}})

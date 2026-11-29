@@ -729,6 +729,14 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
     use_terra = bool(terra_submission and context.get("submission_id") == terra_submission)
     if use_terra and provider != "openai":
         raise HTTPException(status_code=503, detail="IA: o teste Terra requer a API direta da OpenAI.")
+    if use_terra:
+        try:
+            terra_limit = int(os.environ.get("ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS",
+                                            str(terra_budget.DEFAULT_LIMIT_MICRODOLLARS)))
+            if terra_limit <= 0:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(status_code=503, detail="IA: teto cumulativo do Terra inválido.") from None
     try:
         timeout = int(os.environ.get("OPENROUTER_TIMEOUT_SECONDS", "0"))
         if not 0 <= timeout <= 14400:
@@ -750,7 +758,7 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
             if model == luna_v8.MODEL:
                 ledger_context = terra_budget.checkpoint_for(terra_submission) if use_terra else nullcontext()
                 with ledger_context as ledger:
-                    budget = terra_budget.TerraBudget(ledger) if use_terra else None
+                    budget = terra_budget.TerraBudget(ledger, terra_limit) if use_terra else None
                     records, coverage = luna_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                        provider=provider, diagnostic_sink=writer, budget=budget)
             else:

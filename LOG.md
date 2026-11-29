@@ -7466,3 +7466,21 @@ a 512 caracteres. A reprodução da resposta 165 registrou a pendência
 real e manteve o PDF bloqueado. A suíte Python registrou 633 aprovações
 e 15 testes ignorados no contêiner. O renderizador local foi atualizado
 com a correção e o ensaio permaneceu interrompido.
+
+## 29/11/2026 — Retoma ensaio Terra com mais US$ 30 autorizados
+
+O responsável autorizou US$ 30 adicionais para o ensaio local com a
+API direta. A consulta ao volume privado confirmou US$ 23,538607 já
+comprometidos. O novo teto cumulativo do protocolo foi fixado em
+US$ 53,538607, preservando a conta de todas as tentativas anteriores.
+O teto padrão para testes sem uma ampliação autorizada continua em
+US$ 30. A reserva máxima antes de cada chamada permanece obrigatória.
+
+As duas análises passaram a pedir limites literais independentes quando
+a fonte os comprova, mantendo as continuações íntegras e a pendência
+no menor bloco afetado. No caso sintético, o complemento passou de
+quatro alvos para um e gerou PDF com as mesmas fichas e evidências em
+três chamadas. O replay da execução 165 manteve o bloqueio com as
+respostas originais. A suíte local no contêiner registrou 639 testes
+aprovados e 15 ignorados. O renderizador atualizado retomou a análise
+real na execução 167 a partir do Markdown persistido.

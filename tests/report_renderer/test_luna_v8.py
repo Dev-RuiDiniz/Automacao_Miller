@@ -65,7 +65,10 @@ def _mock_responses(content, **fields):
                       + _sse_event("response." + body["status"], response=body))
 
 
-def test_terra_analisa_duas_faixas_e_consolida_com_orcamento_persistido(monkeypatch, diagnostics_root):
+@pytest.mark.parametrize("committed,prior_calls,limit", [(0, 0, None), (31_250_123, 17, "61250123")])
+def test_terra_analisa_duas_faixas_e_consolida_com_orcamento_persistido(
+    monkeypatch, diagnostics_root, committed, prior_calls, limit,
+):
     calls = []
 
     def open_request(request, *, timeout):
@@ -88,6 +91,10 @@ def test_terra_analisa_duas_faixas_e_consolida_com_orcamento_persistido(monkeypa
                                usage={"input_tokens": 2000, "output_tokens": 300})
 
     monkeypatch.setenv("ANVISA_TERRA_TEST_SUBMISSION", "protocolo-sintetico")
+    if limit is not None:
+        monkeypatch.setenv("ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS", limit)
+        with terra_budget.checkpoint_for("protocolo-sintetico") as ledger:
+            ledger.save({"microdolares_comprometidos": committed, "chamadas": prior_calls})
     monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
     result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
                                                          headers={"X-Internal-Token": "token-sintetico"})
@@ -97,14 +104,17 @@ def test_terra_analisa_duas_faixas_e_consolida_com_orcamento_persistido(monkeypa
     context = result.json()["report_context"]
     assert context["model"] == terra_budget.MODEL
     assert context["analysis_checkpoint"]["chamadas"] == 3
-    expected = {"microdolares_comprometidos": 13_200, "chamadas": 3}
+    expected = {"microdolares_comprometidos": committed + 13_200, "chamadas": prior_calls + 3}
     assert context["analysis_checkpoint"]["orcamento_terra"] == expected
     with terra_budget.checkpoint_for("protocolo-sintetico") as ledger:
         assert ledger.load() == expected
 
 
-def test_terra_pausa_antes_de_enviar_quando_o_saldo_nao_cobre_a_reserva(monkeypatch, diagnostics_root):
-    saved = {"microdolares_comprometidos": 29_000_000, "chamadas": 17}
+@pytest.mark.parametrize("committed,limit", [(29_000_000, None), (53_000_000, "53500000"), (31_000_000, None)])
+def test_terra_pausa_antes_de_enviar_quando_o_saldo_nao_cobre_a_reserva(
+    monkeypatch, diagnostics_root, committed, limit,
+):
+    saved = {"microdolares_comprometidos": committed, "chamadas": 17}
     with terra_budget.checkpoint_for("protocolo-sintetico") as ledger:
         ledger.save(saved)
 
@@ -112,12 +122,26 @@ def test_terra_pausa_antes_de_enviar_quando_o_saldo_nao_cobre_a_reserva(monkeypa
         pytest.fail("Uma chamada sem saldo reservado não pode ser enviada.")
 
     monkeypatch.setenv("ANVISA_TERRA_TEST_SUBMISSION", "protocolo-sintetico")
+    if limit is not None:
+        monkeypatch.setenv("ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS", limit)
     monkeypatch.setattr(luna, "build_opener", unexpected_request)
     result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
                                                          headers={"X-Internal-Token": "token-sintetico"})
     assert result.status_code == 409 and "ORÇAMENTO PAUSADO" in result.json()["detail"]
     with terra_budget.checkpoint_for("protocolo-sintetico") as ledger:
         assert ledger.load() == saved
+
+
+def test_terra_rejeita_teto_invalido_antes_de_enviar(monkeypatch, diagnostics_root):
+    def unexpected_request(*_):
+        pytest.fail("Uma chamada sem teto válido não pode ser enviada.")
+
+    monkeypatch.setenv("ANVISA_TERRA_TEST_SUBMISSION", "protocolo-sintetico")
+    monkeypatch.setenv("ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS", "0")
+    monkeypatch.setattr(luna, "build_opener", unexpected_request)
+    result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
+                                                         headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 503 and "teto cumulativo do Terra inválido" in result.json()["detail"]
 
 
 @pytest.mark.parametrize("has_usage", [True, False])
@@ -2033,6 +2057,66 @@ def test_luna_preserva_bloco_fechado_na_pagina_de_fronteira(monkeypatch, diagnos
                                                     "trecho_literal": "Evento C8" if exact_new_limit else "Evento B8"}
             assert closed["unidades_fonte"][0]["ids_eventos"] == [identifier]
         assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
+
+
+@pytest.mark.parametrize("separate_blocks", [False, True])
+def test_luna_reduz_revisao_ao_trecho_pendente_quando_os_limites_sao_distintos(monkeypatch, separate_blocks):
+    ranges = [list(range(1, 5)), list(range(5, 9))]
+    calls = []
+    records = [full_record(n, "B" if n == 2 else "A") for n in ranges[0]]
+    draft = full_record(2, "B", pending=True)
+    left = response([1, 2], records[:1])["reconciliacao_anexos"][0]
+    left["limites"]["fim"] = "P2-L2"
+    right = response([2, 3, 4], records[2:])["reconciliacao_anexos"][0]
+    right["limites"]["inicio"] = "P2-L4"
+
+    def request(messages, *_, schema, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets is not None:
+            assert any(luna.ANALYSIS_INSTRUCTIONS == msg["content"] for msg in messages[:-1])
+            rules = schema["properties"]["reconciliacao_anexos"]["items"]["anyOf"]
+            assert [rule["properties"] for rule in rules] == [
+                {"estado_revisao": {"enum": ["revisada"]}, "pendencias": {"maxItems": 0}},
+                {"estado_revisao": {"enum": ["pendente"]}, "pendencias": {"minItems": 1}},
+            ]
+            if targets == ranges[1]:
+                return response(targets)
+            initial = response(targets, [records[0], draft, *records[2:]])
+            initial["paginas"][1]["estado"] = "pendente"
+            note = {"pendencias": ["Conferir a petição localizada na segunda linha textual da página 2."]}
+            if separate_blocks:
+                pending = response([2], [draft])["reconciliacao_anexos"][0]
+                pending.update(estado_revisao="pendente", limites={"inicio": "P2-L3", "fim": "P2-L3"}, **note)
+                initial["reconciliacao_anexos"] = [left, pending, right]
+            else:
+                initial["reconciliacao_anexos"][0].update(**note)
+            return initial
+
+        work, = data["pendencias"]
+        affected = [2] if separate_blocks else ranges[0]
+        assert work["paginas_alvo"] == affected
+        supplement = response(affected, records if not separate_blocks else [records[1]])
+        supplement["registros"] = [records[1]]
+        if separate_blocks:
+            assert len(work["inventario_preservado"]) == 2
+            assert "[P2-L3] Evento B2" in work["markdown_documental"]
+            supplement["reconciliacao_anexos"][0]["limites"] = {"inicio": "P2-L3", "fim": "P2-L3"}
+        else:
+            assert "inventario_preservado" not in work
+        return {"complementos": [dict(supplement, parte=1)],
+                "sintese": [{"texto": "Eventos conferidos.", "ids_eventos": [r["id"] for r in records]}]}
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(8)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    assert calls == [*ranges, None]
+    assert result.status_code == 200, result.text
+    with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+        restored = [json.loads(line) for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()]
+        assert {record["id"]: record for record in restored} == {record["id"]: record for record in records}
+        assert bundle.read("relatorio_anvisa_v8.pdf").startswith(b"%PDF-")
 
 
 @pytest.mark.parametrize("completion", ["valida", "cobertura_pendente", "ficha_preservada_duplicada"])

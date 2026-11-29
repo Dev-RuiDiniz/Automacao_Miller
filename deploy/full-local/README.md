@@ -42,9 +42,11 @@ ao operar nesse modo. A stack de produção usa a configuração do Compose da r
 
 Para um teste autorizado com GPT-6.1 Terra no fluxo de três chamadas da
 API direta, configure `ANVISA_TERRA_TEST_SUBMISSION` com o ID do protocolo
-e recrie somente o renderizador. O teto cumulativo de US$ 30 é aplicado ao
-protocolo no volume privado de diagnósticos. O orçamento fica preservado
-entre novas tentativas e recriações do contêiner.
+e recrie somente o renderizador. O teto cumulativo padrão é de US$ 30.
+Para aplicar outro valor autorizado, use `ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS`
+com o total em microdólares, incluindo tentativas anteriores. Um dólar
+equivale a 1.000.000 de microdólares. O gasto do protocolo fica preservado
+no volume privado de diagnósticos entre tentativas e recriações do contêiner.
 
 ### OpenRouter
 

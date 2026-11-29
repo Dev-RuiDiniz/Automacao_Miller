@@ -7401,3 +7401,18 @@ pendentes na primeira faixa. A suíte Python no contêiner registrou 614
 aprovações e 15 testes ignorados. A validação sintética gerou o PDF em
 três chamadas e confirmou os dados restaurados na entrada da terceira.
 A execução real 159 retomou a análise no renderizador local atualizado.
+
+A execução 159 validou a primeira resposta e recebeu a segunda em
+9min46s de processamento total. A validação da segunda parte encontrou
+13 identificadores locais alfanuméricos usados em 110 referências a
+campos documentais. Os identificadores não correspondiam à numeração
+exigida. A tentativa encerrou antes da terceira chamada, com
+US$ 10,922722 comprometidos no acumulado.
+
+Nas duas análises, as chaves compartilhadas são tratadas como
+identificadores locais, com correspondência exata e limite de tamanho.
+A resolução aceita os campos documentais previstos no V8 e exige um
+valor integral, sem referências encadeadas. O replay da segunda faixa
+de 159 validou 28 fichas, 34 blocos e 449 evidências. A suíte Python no
+contêiner registrou 621 aprovações e 15 testes ignorados. A execução
+real 161 retomou o Markdown salvo no renderizador atualizado.

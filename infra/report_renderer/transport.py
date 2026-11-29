@@ -14,6 +14,14 @@ from .analysis_checkpoint import encode
 REF = "$evidencia"
 FIELD_REF = "$campo"
 SHARED_FIELDS = v.FIELDS | v.ARRAYS | {"campos_adicionais"}
+_INITIAL_ARRAY_FIELDS = {
+    "entidades": {"nome", "cnpj", "endereco", "municipio", "uf", "pais", "codigo_unidade", "autorizacao"},
+    "peticoes": {"assunto", "motivo"},
+    "apresentacoes": {"registro", "descricao", "validade"},
+}
+_RESERVED_ADDITIONAL_FIELDS = {
+    "estado", "valor", "evidencias", "pagina", "trecho_literal", "trecho_ref", "conferencia_integridade",
+}
 MAX_EXPANDED_BYTES = 8 * 1024 * 1024
 INSTRUCTIONS = """Transporte compacto, sem alterar o conteúdo exigido pelo V8.
 As fichas concluídas chegam por índice e permanecem integrais e imutáveis no servidor.
@@ -325,10 +333,9 @@ def expand_fields(result, pages, window, *, allow_initial_variants=False):
     pool = result.get("campos_compartilhados", {})
     if not isinstance(pool, dict):
         _fail("dicionario_campos_invalido", "/campos_compartilhados", pool, "Dicionário local C1, C2... de valores integrais.")
+    id_pattern = r"[A-Za-z][A-Za-z0-9]{0,31}" if allow_initial_variants else r"C[1-9][0-9]{0,5}"
     for cid, value in pool.items():
-        valid_id = isinstance(cid, str) and (re.fullmatch(r"C[1-9][0-9]{0,5}", cid)
-                                             or (allow_initial_variants and cid == "C0"))
-        if (not valid_id or not isinstance(value, (dict, list))
+        if (not isinstance(cid, str) or not re.fullmatch(id_pattern, cid) or not isinstance(value, (dict, list))
                 or any(FIELD_REF in item for _, item in v._walk_paths(value))):
             _fail("campo_compartilhado_invalido", "/campos_compartilhados", cid,
                   "ID local válido e valor integral de campo, sem referências $campo encadeadas.")
@@ -346,30 +353,32 @@ def expand_fields(result, pages, window, *, allow_initial_variants=False):
         value = pool.get(cid) if isinstance(cid, str) else None
         field = parts[-1]
         record_field = len(parts) == 4 and field in SHARED_FIELDS
-        petition_field = (allow_initial_variants and len(parts) == 6 and parts[3] == "peticoes"
-                          and field in {"assunto", "motivo"} and isinstance(value, dict)
-                          and {"estado", "valor", "evidencias"} <= value.keys())
+        array_field = len(parts) == 6 and field in _INITIAL_ARRAY_FIELDS.get(parts[3], ())
+        additional_field = (len(parts) == 5 and parts[3] == "campos_adicionais"
+                            and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", field)
+                            and field not in _RESERVED_ADDITIONAL_FIELDS)
+        nested_field = (allow_initial_variants and (array_field or additional_field) and isinstance(value, dict)
+                        and {"estado", "valor", "evidencias"} <= value.keys())
         if (set(item) != {FIELD_REF} or value is None
-                or not isinstance(raw.get("registros"), list) or not (record_field or petition_field)
+                or not isinstance(raw.get("registros"), list) or not (record_field or nested_field)
                 or parts[1] != "registros" or not parts[2].isdigit()):
             _fail("referencia_campo_invalida", path, item, expected)
         record_index = int(parts[2])
-        petition_index = None
-        if petition_field:
-            if not isinstance(raw["registros"][record_index].get("peticoes"), list):
-                _fail("referencia_campo_invalida", path, item, expected)
-            petition_index = int(parts[4])
+        if array_field and not isinstance(raw["registros"][record_index].get(parts[3]), list):
+            _fail("referencia_campo_invalida", path, item, expected)
         total += len(v._json(value))
         if total > MAX_EXPANDED_BYTES:
             _fail("expansao_excessiva", path, None, "Resultado expandido dentro do orçamento de validação.")
-        replacements.append((record_index, petition_index, field, value))
+        replacements.append((record_index, parts[3:], value))
     # Copiar somente após conferir a amplificação de todas as referências.
     restored = copy.deepcopy(raw)
-    for record_index, petition_index, field, value in replacements:
+    for record_index, field_path, value in replacements:
         destination = restored["registros"][record_index]
-        if petition_index is not None:
-            destination = destination["peticoes"][petition_index]
-        destination[field] = copy.deepcopy(value)
+        if len(field_path) > 1:
+            destination = destination[field_path[0]]
+        if len(field_path) == 3:
+            destination = destination[int(field_path[1])]
+        destination[field_path[-1]] = copy.deepcopy(value)
     return restored
 
 

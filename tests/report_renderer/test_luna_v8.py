@@ -498,14 +498,35 @@ def test_luna_expande_campos_iguais_da_propria_resposta_sem_perder_fatos(monkeyp
     ("peticao_objeto_em_vez_de_lista", "referencia_campo_invalida"),
     ("id_zero_complemento", "campo_compartilhado_invalido"),
     ("peticao_complemento", "referencia_campo_invalida"),
+    ("alias_alfanumerico", None),
+    ("alias_alfanumerico_complemento", "campo_compartilhado_invalido"),
+    ("alias_longo", "campo_compartilhado_invalido"),
+    ("alias_grafia_diferente", "referencia_campo_invalida"),
+    ("alias_campo_aninhado_proibido", "referencia_campo_invalida"),
+    ("alias_campo_adicional_proibido", "referencia_campo_invalida"),
+    ("alias_trecho_nao_literal", "trecho_nao_localizado"),
 ])
-def test_luna_expande_id_zero_e_campos_integrais_de_peticao_so_nas_analises(monkeypatch, diagnostics_root, case, reason):
+def test_luna_expande_variantes_de_campos_compartilhados_so_nas_analises(monkeypatch, diagnostics_root, case, reason):
     calls = []
     expanded = []
 
     def compact(targets):
         record = full_record(targets[0], "A")
         field = record["ato"]
+        if case.startswith("alias_"):
+            alias = "A" * 33 if case == "alias_longo" else "CampoTexto2"
+            used_alias = alias.lower() if case == "alias_grafia_diferente" else alias
+            entity_field = "evidencias" if case == "alias_campo_aninhado_proibido" else "cnpj"
+            additional_field = "evidencias" if case == "alias_campo_adicional_proibido" else "valor_anterior"
+            expanded.append(dict(record, entidades=[{entity_field: field, "nome": field}],
+                                 apresentacoes=[{"registro": field}], campos_adicionais={additional_field: field}))
+            record["relacoes"] = {"$campo": "ListaVazia"}
+            record["entidades"] = [{entity_field: {"$campo": used_alias}, "nome": {"$campo": used_alias}}]
+            record["apresentacoes"] = [{"registro": {"$campo": used_alias}}]
+            record["campos_adicionais"] = {additional_field: {"$campo": used_alias}}
+            if case == "alias_trecho_nao_literal":
+                field = dict(field, evidencias=[{"pagina": targets[0], "trecho_literal": "Texto fora da fonte."}])
+            return dict(response(targets, [record]), campos_compartilhados={alias: field, "ListaVazia": []})
         expanded.append(dict(record, peticoes=[{"assunto": field, "motivo": field}]))
         pool = {"C1": field}
         if case in {"id_zero_e_peticao", "id_zero_complemento", "id_zero_encadeado"}:

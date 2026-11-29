@@ -7362,3 +7362,19 @@ do orçamento e o bloqueio do envio quando a reserva não cabe. A API
 direta respondeu com o modelo Terra em uma chamada com dados
 fictícios, contabilizada no teto com 160 microdólares comprometidos.
 A execução real 153 começou pelo Markdown salvo.
+
+A primeira resposta real do Terra trouxe 43 fichas e 17 blocos, com
+624.948 tokens de entrada e 29.935 de saída. A execução 153 parou em
+5min44s porque a resposta usou um identificador fora do formato no
+dicionário de campos compartilhados. O controle registrou o
+compromisso acumulado conservador de US$ 1,965731.
+
+O identificador fora do formato correspondia a metadados sem uso nas
+fichas. As duas análises agora ignoram entradas estruturadas fora do
+padrão quando não são usadas e não contêm referências encadeadas.
+O diagnóstico registra o descarte. Campos usados e a consolidação
+continuam sujeitos à validação estrita. A reprodução da resposta 153
+preservou 43 fichas e 481 evidências. No contêiner, a suíte Python
+registrou 607 aprovações, incluindo a geração de PDF sintético em três
+chamadas, e 15 testes ignorados. O renderizador local atualizado retomou a análise
+real com Terra pela execução 155, mantendo o orçamento já registrado.

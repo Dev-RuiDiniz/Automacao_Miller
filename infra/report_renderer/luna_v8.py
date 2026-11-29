@@ -33,6 +33,7 @@ REQUEST_TIMEOUT = 360
 DENSE_OPENAI_TIMEOUT = 900
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 LARGE_EVIDENCE_BYTES = 1024
+SHARED_FIELD_ID_PATTERN = r"^C[1-9][0-9]{0,5}$"
 PROCESS = re.compile(r"\d{5}\.\d{6}/\d{4}-\d{2}")
 ANALYSIS_INSTRUCTIONS = """Retorne apenas um objeto JSON conforme o esquema.
 Entregue paginas, registros e reconciliacao_anexos na resposta desta faixa.
@@ -171,7 +172,7 @@ def output_schema():
         "campos_adicionais": {"type": "object"}, "conferencia_integridade": review,
     })
     full["properties"]["evidencias"] = _array(evidence)
-    shared_field = _object({transport.FIELD_REF: {"type": "string", "pattern": "^C[1-9][0-9]{0,5}$"}})
+    shared_field = _object({transport.FIELD_REF: {"type": "string", "pattern": SHARED_FIELD_ID_PATTERN}})
     shared_field["additionalProperties"] = False
     for name in transport.SHARED_FIELDS:
         full["properties"][name] = {"anyOf": [full["properties"][name], shared_field]}
@@ -1232,11 +1233,27 @@ def _expand_shared_fields(result, pages, sent):
     return result
 
 
+def _ignore_unused_shared_metadata(result):
+    pool = result.get("campos_compartilhados")
+    if not isinstance(pool, dict):
+        return result, 0
+    candidates = {key for key, value in pool.items()
+                  if isinstance(key, str) and not re.fullmatch(SHARED_FIELD_ID_PATTERN, key)
+                  and isinstance(value, (dict, list)) and not any(transport.FIELD_REF in item for item in v._walk(value))}
+    if not candidates:
+        return result, 0
+    used = {ref for item in v._walk(result) if isinstance((ref := item.get(transport.FIELD_REF)), str)}
+    ignored = candidates - used
+    if not ignored:
+        return result, 0
+    return dict(result, campos_compartilhados={key: value for key, value in pool.items() if key not in ignored}), len(ignored)
+
+
 def _part(pages, targets, base, request, diagnose):
     window = _window(targets, len(pages))
     data, references = _input(pages, targets, window)
     result = request([*base, {"role": "user", "content": v._json(data).decode()}], output_schema())
-    rejected_drafts = {}
+    review_notices = {}
     try:
         requested = result.get("contexto_necessario")
         if (result.keys() == {"contexto_necessario"} and isinstance(requested, list) and requested
@@ -1248,13 +1265,16 @@ def _part(pages, targets, base, request, diagnose):
             raise v.StructureValidationError("luna_contexto_ou_impedimento", "/", result,
                                              "Parte concluída com o contexto fornecido.")
         sent = set(window)
+        result, ignored = _ignore_unused_shared_metadata(result)
+        if ignored:
+            review_notices["campos_compartilhados_ignorados"] = {"motivo": "id_nao_canonico_sem_uso", "quantidade": ignored}
         result = _expand_shared_fields(result, pages, sent)
         result, notices = _quarantine_pending_references(result, targets, sent, references)
         if notices:
-            rejected_drafts["rascunhos_rejeitados"] = notices
+            review_notices["rascunhos_rejeitados"] = notices
         checked = _validate_part(result, targets, sent, pages, references, allow_pending=True)
-        if rejected_drafts:
-            diagnose(rejected_drafts)
+        if review_notices:
+            diagnose(review_notices)
         return checked
     except (v.StructureValidationError, v.EvidenceValidationError) as exc:
         reference = diagnose({
@@ -1262,7 +1282,7 @@ def _part(pages, targets, base, request, diagnose):
             "bloco": {"paginas_alvo": targets, "paginas_enviadas": list(window),
                       "markdown_documental": data["markdown_documental"]},
             "resposta_rejeitada": result,
-            **rejected_drafts,
+            **review_notices,
         })
         raise v.AnvisaError(f"VALIDAÇÃO: parte {targets[0]}–{targets[-1]} rejeitada. Diagnóstico: {reference}.") from None
 

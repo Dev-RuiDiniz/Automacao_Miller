@@ -7484,3 +7484,19 @@ três chamadas. O replay da execução 165 manteve o bloqueio com as
 respostas originais. A suíte local no contêiner registrou 639 testes
 aprovados e 15 ignorados. O renderizador atualizado retomou a análise
 real na execução 167 a partir do Markdown persistido.
+
+A execução 167 recebeu as três respostas em 11min42s. A separação
+de blocos reduziu os alvos da consolidação de 143 para 67. A parte 2
+continuou com 54 páginas explicitamente pendentes. A terceira resposta
+declarou impedimentos de volume sem trazer complementos nem síntese.
+A API registrou 5.078 tokens de saída, dos 128.000 permitidos para a
+chamada. O total comprometido foi de US$ 27,972593, dos quais
+US$ 4,433986 correspondem ao ciclo renovado.
+
+A revisão encontrou conflito entre as instruções interativas do
+prompt-base e o fluxo de uma resposta por etapa na API. A aplicação
+passou a explicitar as responsabilidades do servidor e a instruir o
+modelo a fechar a revisão na própria resposta. As análises densas
+do ensaio Terra passaram para esforço `max`, mantendo a divisão
+existente. Foram aprovados 640 testes Python no contêiner e a
+execução real 169 retomou o Markdown salvo na versão atualizada.

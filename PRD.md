@@ -1262,8 +1262,8 @@ dispõem de esforço e limite de saída maiores. As métricas disponíveis
 ficam registradas na cobertura ou no diagnóstico privado.
 As análises diretas densas e a consolidação com pendências usam a
 Responses API com o mesmo modelo. As análises densas usam esforço
-`xhigh` e a consolidação com pendências usa `max`. A
-requisição fica aberta até o evento de conclusão, chega em streaming
+`xhigh` no Luna e `max` no ensaio Terra. A consolidação com pendências
+usa `max`. A requisição fica aberta até o evento de conclusão, chega em streaming
 e mantém a persistência da resposta desativada. Somente o resultado
 integral do evento final segue para validação.
 O orçamento de saída dessas chamadas pode chegar a 128.000 tokens,

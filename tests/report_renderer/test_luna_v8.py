@@ -110,6 +110,43 @@ def test_terra_analisa_duas_faixas_e_consolida_com_orcamento_persistido(
         assert ledger.load() == expected
 
 
+def test_terra_aplica_esforco_maximo_nas_duas_analises_densas_e_na_consolidacao(monkeypatch, diagnostics_root):
+    calls = []
+
+    def open_request(request, *, timeout):
+        assert request.full_url == luna.OPENAI_RESPONSES_URL
+        payload = json.loads(request.data)
+        assert payload["model"] == terra_budget.MODEL
+        assert payload["reasoning"] == {"effort": "max"}
+        assert payload["max_output_tokens"] == terra_budget.MAX_OUTPUT_TOKENS
+        messages = payload["input"]
+        assert any(luna.INSTRUCTIONS == item["content"] for item in messages[:-1])
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets is not None:
+            assert any(luna.ANALYSIS_INSTRUCTIONS == item["content"] for item in messages[:-1])
+            result = response(targets) if targets == [1] else {"contexto_necessario": targets}
+        else:
+            assert any(luna.COMPLETION_INSTRUCTIONS == item["content"] for item in messages[:-1])
+            assert [part["paginas"][0]["pagina"] for part in data["partes"]] == [1, 2]
+            pending, = data["pendencias"]
+            assert pending["parte"] == 2 and pending["paginas_alvo"] == [2]
+            result = {"complementos": [dict(response([2]), parte=2)], "sintese": []}
+        return _mock_responses([{"type": "output_text", "text": json.dumps(result)}],
+                               model=terra_budget.MODEL, service_tier="default",
+                               usage={"input_tokens": 2000, "output_tokens": 300})
+
+    monkeypatch.setattr(luna, "DENSE_REQUEST_BYTES", 1)
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    monkeypatch.setenv("ANVISA_TERRA_TEST_SUBMISSION", "protocolo-sintetico")
+    result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
+                                                         headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 200, result.text
+    assert calls == [[1], [2], None]
+    assert base64.b64decode(result.json()["report_pdf_base64"]).startswith(b"%PDF-")
+
+
 @pytest.mark.parametrize("committed,limit", [(29_000_000, None), (53_000_000, "53500000"), (31_000_000, None)])
 def test_terra_pausa_antes_de_enviar_quando_o_saldo_nao_cobre_a_reserva(
     monkeypatch, diagnostics_root, committed, limit,

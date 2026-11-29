@@ -7183,3 +7183,17 @@ Os 122 testes de Luna e balanceamento e a suíte com 547 aprovações
 passaram. A nova imagem confirmou em teste fictício a primeira
 análise pela Responses API e ficou saudável. A execução real 135
 começou pelo Markdown salvo.
+
+Na execução 135, o diagnóstico confirmou timeout durante a abertura
+da primeira chamada, sem resposta anterior. A espera durou 600,289
+segundos. O estado no banco encerrou em erro sem gerar o PDF.
+No teste fictício da Responses API em streaming, os cabeçalhos e o
+evento inicial chegaram em 1,613 segundo, e o evento terminal chegou
+em 2,252 segundos com JSON e métricas completos.
+
+As chamadas pesadas pela Responses API passaram a usar streaming
+com até 900 segundos de ociosidade, respeitando o prazo total
+quando configurado. Somente o evento terminal íntegro segue para a
+validação. Passaram os 132 testes de Luna e balanceamento e a suíte
+com 557 aprovações. A nova imagem confirmou a leitura da resposta
+real em teste fictício antes da execução 137 pelo Markdown salvo.

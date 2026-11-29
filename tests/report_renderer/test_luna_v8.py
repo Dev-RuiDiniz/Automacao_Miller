@@ -47,12 +47,21 @@ def _client(monkeypatch, model=None, provider="openrouter"):
     return TestClient(app)
 
 
+def _sse_event(event_type, **fields):
+    lines = json.dumps({"type": event_type, **fields}, indent=2).encode().splitlines()
+    return b"event: " + event_type.encode() + b"\r\n" + b"".join(b"data: " + line + b"\r\n" for line in lines) + b"\r\n"
+
+
 def _mock_responses(content, **fields):
     body = {"model": luna.OPENAI_MODEL, "status": "completed", "id": "resp_sintetica", "output": [
         {"type": "reasoning", "summary": []},
         {"type": "message", "role": "assistant", "status": "completed", "content": content},
     ]}
-    return io.BytesIO(json.dumps({**body, **fields}).encode())
+    body.update(fields)
+    return io.BytesIO(b": heartbeat\n\n"
+                      + _sse_event("response.created", response={"status": "in_progress"})
+                      + _sse_event("response.output_text.delta", delta='{"fragmento":true}')
+                      + _sse_event("response." + body["status"], response=body))
 
 
 def test_luna_indice_compacto_reconstroi_ocorrencias_e_escopos():
@@ -116,8 +125,9 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
         assert timeout == 20
         if provider == "openai" and (large or completion):
             assert outbound.full_url == "https://api.openai.com/v1/responses"
+            assert outbound.get_header("Accept") == "text/event-stream"
             assert payload == {
-                "model": model, "input": messages, "stream": False,
+                "model": model, "input": messages, "stream": True,
                 "reasoning": {"effort": "max"}, "store": False, "background": False,
                 "max_output_tokens": limit,
                 "text": {"format": {"type": "json_schema", "name": "miller_anvisa_v8",
@@ -147,6 +157,7 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
     schema = {"properties": {"complementos" if completion else "registros": {}}}
     result = luna._request(messages, "sintetica", 20, provider=provider, schema=schema)
     assert len(calls) == 1
+    assert result == {}
     assert result.metrics["esforco"] == effort
     assert result.metrics["limite_saida"] == limit
     assert result.metrics["prompt_tokens"] == 123
@@ -160,6 +171,10 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
     ("filtro", v.AnvisaError, "incompleta ou interrompida"),
     ("sem_texto", v.AnvisaError, "JSON esperado"),
     ("modelo_errado", v.AnvisaError, "não confirmou o modelo"),
+    ("eof", v.AnvisaError, "falha de conexão ou tempo limite"),
+    ("terminal_sem_fim_de_evento", v.AnvisaError, "falha de conexão ou tempo limite"),
+    ("evento_erro", v.AnvisaError, "incompleta ou interrompida"),
+    ("evento_grande", v.AnvisaError, "resposta HTTP do Luna inválida"),
 ])
 def test_luna_rejeita_resposta_final_invalida_sem_fallback(monkeypatch, case, error, message):
     calls = []
@@ -174,13 +189,69 @@ def test_luna_rejeita_resposta_final_invalida_sem_fallback(monkeypatch, case, er
             return _mock_responses([], status="incomplete", incomplete_details={"reason": reason})
         if case == "sem_texto":
             return _mock_responses([])
+        if case == "eof":
+            return io.BytesIO(_sse_event("response.output_text.delta", delta="{}"))
+        if case == "terminal_sem_fim_de_evento":
+            return io.BytesIO(_mock_responses([{"type": "output_text", "text": "{}"}]).getvalue()[:-2])
+        if case == "evento_erro":
+            return io.BytesIO(_sse_event("error", message="Detalhe interno sintético."))
+        if case == "evento_grande":
+            return io.BytesIO(b"data: " + b"x" * (8 * 1024 * 1024))
         return _mock_responses([{"type": "output_text", "text": "{}"}], model="modelo-sintetico-diferente")
 
     monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
     with pytest.raises(error, match=message):
         luna._request([{"role": "user", "content": "análise sintética"}], "sintetica", None,
                       provider="openai", schema={"properties": {"complementos": {}}})
-    assert calls == [("https://api.openai.com/v1/responses", 600)]
+    assert calls == [("https://api.openai.com/v1/responses", 900)]
+
+
+@pytest.mark.parametrize("stage", ["abertura", "leitura"])
+def test_luna_streaming_respeita_saldo_e_diferencia_timeout_antes_e_depois_dos_cabecalhos(monkeypatch, stage):
+    calls = []
+
+    class DelayedRead(io.BytesIO):
+        def readline(self, *args):
+            raise TimeoutError(errno.ETIMEDOUT, "Detalhe interno sintético.")
+
+    def open_request(outbound, *, timeout):
+        calls.append((outbound.full_url, timeout))
+        if stage == "abertura":
+            raise TimeoutError(errno.ETIMEDOUT, "Detalhe interno sintético.")
+        return DelayedRead()
+
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    with pytest.raises(luna._TransportError) as caught:
+        luna._request([{"role": "user", "content": "análise sintética"}], "sintetica", 720,
+                      provider="openai", schema={"properties": {"complementos": {}}})
+    assert calls == [("https://api.openai.com/v1/responses", 720)]
+    assert caught.value.diagnostic == {"motivo": "timeout", "etapa": stage, "codigo": "ETIMEDOUT"}
+
+
+def test_luna_progresso_do_stream_nao_estende_prazo_total(monkeypatch):
+    now = 0
+    calls = []
+
+    class LateCompletion(io.BytesIO):
+        def readline(self, *args):
+            nonlocal now
+            line = super().readline(*args)
+            if line.startswith(b"event: response.completed"):
+                now = 21
+            return line
+
+    def open_request(outbound, *, timeout):
+        calls.append((outbound.full_url, timeout))
+        result = _mock_responses([{"type": "output_text", "text": "{}"}])
+        return LateCompletion(result.getvalue())
+
+    monkeypatch.setattr(luna, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    with pytest.raises(luna._TransportError) as caught:
+        luna._request([{"role": "user", "content": "análise sintética"}], "sintetica", 20,
+                      provider="openai", schema={"properties": {"complementos": {}}})
+    assert calls == [("https://api.openai.com/v1/responses", 20)]
+    assert caught.value.diagnostic == {"motivo": "timeout", "etapa": "leitura"}
 
 
 def test_luna_exige_inventario_mesmo_quando_api_retorna_json_sem_ele(monkeypatch, diagnostics_root):
@@ -252,7 +323,10 @@ def test_luna_recupera_metadado_de_parte_so_quando_complemento_e_inequivoco(
 
 @pytest.mark.parametrize(("failed_call", "reason", "stage", "phase", "error_code", "expected_timeout"), [
     (1, "conexao", "abertura", "analise_parcial", "ECONNREFUSED", 360),
-    (3, "timeout", "leitura", "consolidacao", "ETIMEDOUT", 600),
+    (3, "timeout", "leitura", "consolidacao", "ETIMEDOUT", 900),
+    (3, "http_incompleto", "leitura", "consolidacao", None, 900),
+    (3, "evento_erro", "leitura", "consolidacao", None, 900),
+    (3, "limite_saida", "leitura", "consolidacao", None, 900),
 ])
 def test_luna_registra_diagnostico_privado_de_transporte_sem_repetir_chamada(
     monkeypatch, diagnostics_root, failed_call, reason, stage, phase, error_code, expected_timeout,
@@ -261,7 +335,7 @@ def test_luna_registra_diagnostico_privado_de_transporte_sem_repetir_chamada(
     secret = "chave-openai-sintetica"
 
     class DelayedRead(io.BytesIO):
-        def read(self, *args):
+        def readline(self, *args):
             raise TimeoutError(errno.ETIMEDOUT, secret)
 
     def open_request(outbound, *, timeout):
@@ -272,6 +346,12 @@ def test_luna_registra_diagnostico_privado_de_transporte_sem_repetir_chamada(
         if len(calls) == failed_call:
             if stage == "abertura":
                 raise URLError(ConnectionRefusedError(errno.ECONNREFUSED, secret))
+            if reason == "http_incompleto":
+                return io.BytesIO(_sse_event("response.output_text.delta", delta=secret))
+            if reason == "evento_erro":
+                return io.BytesIO(_sse_event("error", message=secret))
+            if reason == "limite_saida":
+                return _mock_responses([], status="incomplete", incomplete_details={"reason": "max_output_tokens"})
             return DelayedRead()
         pages = data["paginas_alvo"]
         result = response(pages) if pages == [1] else {"contexto_necessario": [2]}
@@ -293,7 +373,10 @@ def test_luna_registra_diagnostico_privado_de_transporte_sem_repetir_chamada(
     assert "Evento" not in raw
     document = json.loads(raw)
     assert document["diagnostic_id"] in result.json()["detail"]
-    assert document["falha"] == {"motivo": reason, "etapa": stage, "codigo": error_code}
+    expected = {"motivo": reason, "etapa": stage}
+    if error_code is not None:
+        expected["codigo"] = error_code
+    assert document["falha"] == expected
     assert document["chamada"]["fase"] == phase
     assert document["chamada"]["numero"] == failed_call
     assert document["chamada"]["respostas_anteriores"] == failed_call - 1
@@ -337,7 +420,7 @@ def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
         "/v1/analyze-anvisa-v8", json=_payload(text), headers={"X-Internal-Token": "token-sintetico"},
     )
     assert result.status_code == 200, result.text
-    assert calls == [([1], 600, luna.OPENAI_RESPONSES_URL), ([2], 500, luna.OPENAI_RESPONSES_URL),
+    assert calls == [([1], 700, luna.OPENAI_RESPONSES_URL), ([2], 500, luna.OPENAI_RESPONSES_URL),
                      (None, 200, luna.OPENAI_RESPONSES_URL)]
     assert result.json()["report_context"]["analysis_checkpoint"]["chamadas"] == 3
 

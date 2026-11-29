@@ -1239,9 +1239,11 @@ dispõem de esforço e limite de saída maiores. As métricas disponíveis
 ficam registradas na cobertura ou no diagnóstico privado.
 As análises diretas densas e a consolidação com pendências usam a
 Responses API para aplicar o esforço máximo no mesmo modelo. A
-requisição é síncrona, com persistência da resposta desativada.
-As chamadas diretas mais pesadas podem esperar até 600 segundos cada,
-limitadas ao tempo restante do prazo total configurado. Se houver falha
+requisição fica aberta até o evento de conclusão, chega em streaming
+e mantém a persistência da resposta desativada. Somente o resultado
+integral do evento final segue para validação.
+Essas chamadas podem esperar até 900 segundos sem atividade, limitadas
+ao tempo restante do prazo total configurado. Se houver falha
 de transporte, o diagnóstico privado registra a fase e a categoria da
 falha. A tentativa é interrompida sem repetir a chamada no mesmo processamento.
 

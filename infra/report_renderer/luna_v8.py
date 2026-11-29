@@ -30,7 +30,8 @@ SUMMARY_ITEM_LIMIT = 500
 SUMMARY_REFERENCES = 8
 DENSE_REQUEST_BYTES = 512 * 1024
 REQUEST_TIMEOUT = 360
-DENSE_OPENAI_TIMEOUT = 600
+DENSE_OPENAI_TIMEOUT = 900
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 LARGE_EVIDENCE_BYTES = 1024
 PROCESS = re.compile(r"\d{5}\.\d{6}/\d{4}-\d{2}")
 ANALYSIS_INSTRUCTIONS = """Retorne apenas um objeto JSON conforme o esquema.
@@ -220,7 +221,14 @@ _TRANSPORT_CODES = {
 }
 
 
-class _TransportError(v.AnvisaError):
+class _RequestDiagnostic(v.AnvisaError):
+    def __init__(self, message, diagnostic, timeout):
+        self.diagnostic = diagnostic
+        self.timeout = timeout
+        super().__init__(message)
+
+
+class _TransportError(_RequestDiagnostic):
     def __init__(self, provider, phase, timeout, exception):
         cause = exception.reason if isinstance(exception, URLError) else exception
         code = cause.errno if isinstance(cause, OSError) else None
@@ -237,18 +245,71 @@ class _TransportError(v.AnvisaError):
             failure["motivo"] = "conexao"
         elif isinstance(cause, HTTPProtocolError):
             failure["motivo"] = "http_incompleto"
-        self.diagnostic = failure
-        self.timeout = timeout
-        super().__init__(f"IA: falha de conexão ou tempo limite na chamada ao Luna via {provider}.")
+        super().__init__(f"IA: falha de conexão ou tempo limite na chamada ao Luna via {provider}.", failure, timeout)
 
 
-def _responses_content(body):
+class _ResponsesOutputLimit(_RequestDiagnostic, v.AnvisaOutputLimit):
+    pass
+
+
+_SSE_RESPONSE_STATES = {"response.completed": "completed", "response.incomplete": "incomplete",
+                        "response.failed": "failed"}
+
+
+def _response_stream_error(reason, timeout, message="IA: resposta do Luna incompleta ou interrompida."):
+    return _RequestDiagnostic(message, {"etapa": "leitura", "motivo": reason}, timeout)
+
+
+def _read_responses_stream(response, timeout, deadline):
+    data_lines = []
+    event_name = None
+    size = 0
+    while True:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError
+        raw_line = response.readline(MAX_RESPONSE_BYTES + 1)
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError
+        if not raw_line:
+            raise HTTPProtocolError
+        size += len(raw_line)
+        if size > MAX_RESPONSE_BYTES:
+            raise ValueError
+        line = raw_line.rstrip(b"\r\n")
+        if line:
+            field, _, value = line.partition(b":")
+            value = value.removeprefix(b" ")
+            if field == b"event":
+                event_name = value.decode()
+            elif field == b"data":
+                data_lines.append(value)
+            continue
+
+        if data_lines and (event_name is None or event_name == "error" or event_name in _SSE_RESPONSE_STATES):
+            event = json.loads(b"\n".join(data_lines))
+            event_type = event.get("type") if isinstance(event, dict) else None
+            if not isinstance(event_type, str) or (event_name is not None and event_type != event_name):
+                raise ValueError
+            if event_type == "error":
+                raise _response_stream_error("evento_erro", timeout)
+            if event_type in _SSE_RESPONSE_STATES:
+                body = event.get("response")
+                if not isinstance(body, dict) or body.get("status") != _SSE_RESPONSE_STATES[event_type]:
+                    raise _response_stream_error("evento_terminal_invalido", timeout)
+                return body
+        data_lines.clear()
+        event_name = None
+        size = 0
+
+
+def _responses_content(body, timeout):
     status = body["status"]
     incomplete = body.get("incomplete_details")
     if status == "incomplete" and isinstance(incomplete, dict) and incomplete.get("reason") == "max_output_tokens":
-        raise v.AnvisaOutputLimit("IA: resposta do Luna incompleta por limite de saída.")
+        raise _ResponsesOutputLimit("IA: resposta do Luna incompleta por limite de saída.",
+                                    {"etapa": "leitura", "motivo": "limite_saida"}, timeout)
     if status != "completed" or body.get("error") or incomplete:
-        raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
+        raise _response_stream_error("resposta_incompleta", timeout)
     fragments = []
     for item in body["output"]:
         if item["type"] == "reasoning":
@@ -256,10 +317,10 @@ def _responses_content(body):
         if item["type"] != "message" or item["role"] != "assistant":
             raise ValueError
         if item["status"] != "completed":
-            raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
+            raise _response_stream_error("resposta_incompleta", timeout)
         for content in item["content"]:
             if content["type"] == "refusal":
-                raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
+                raise _response_stream_error("recusa", timeout)
             if content["type"] != "output_text":
                 raise ValueError
             fragments.append(content["text"])
@@ -274,12 +335,13 @@ def _request(messages, key, remaining, *, provider, schema):
     dense_analysis = ("registros" in properties
                       and len(messages[-1]["content"].encode()) >= DENSE_REQUEST_BYTES)
     responses_api = direct and ("complementos" in properties or dense_analysis)
+    stream_deadline = time.monotonic() + remaining if responses_api and remaining is not None else None
     effort = "max" if responses_api else "medium"
     limit = DENSE_OPENAI_TIMEOUT if responses_api else REQUEST_TIMEOUT
     timeout = limit if remaining is None else min(remaining, limit)
     output_limit = 96000 if responses_api else 48000
     schema_format = {"name": "miller_anvisa_v8", "strict": False, "schema": schema}
-    payload = {"model": model, "stream": False}
+    payload = {"model": model, "stream": responses_api}
     if responses_api:
         endpoint = OPENAI_RESPONSES_URL
         payload.update(input=messages, reasoning={"effort": effort}, store=False, background=False,
@@ -297,25 +359,35 @@ def _request(messages, key, remaining, *, provider, schema):
                           "allow_fallbacks": False},
                 plugins=[{"id": plugin, "enabled": False} for plugin in ("web", "context-compression", "pareto-router")],
             )
-    request = Request(endpoint, data=v._json(payload), headers={
+    headers = {
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
-    }, method="POST")
+    }
+    if responses_api:
+        headers["Accept"] = "text/event-stream"
+    request = Request(endpoint, data=v._json(payload), headers=headers, method="POST")
     stage = "abertura"
     try:
         with build_opener(v._NoRedirect()).open(request, timeout=timeout) as response:
             stage = "leitura"
-            body = json.loads(response.read(8 * 1024 * 1024 + 1))
+            if responses_api:
+                body = _read_responses_stream(response, timeout, stream_deadline)
+            else:
+                body = json.loads(response.read(MAX_RESPONSE_BYTES + 1))
     except HTTPError as exc:
         status = exc.code
         exc.close()
         raise v.AnvisaError(f"IA: {provider_name} retornou HTTP {status} para o Luna.") from None
     except (OSError, HTTPProtocolError) as exc:
         raise _TransportError(provider_name, stage, timeout, exc) from None
-    except (ValueError, UnicodeError):
+    except _RequestDiagnostic:
+        raise
+    except (ValueError, UnicodeError, RecursionError):
+        if responses_api:
+            raise _response_stream_error("evento_invalido", timeout, "IA: resposta HTTP do Luna inválida.") from None
         raise v.AnvisaError("IA: resposta HTTP do Luna inválida.") from None
     try:
         if responses_api:
-            content = _responses_content(body)
+            content = _responses_content(body, timeout)
         else:
             choice = body["choices"][0]
             if choice["finish_reason"] == "length":
@@ -1360,7 +1432,7 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
             raise v.AnvisaError("IA: prazo total da análise Luna atingido.")
         try:
             result = _request(messages, key, remaining, provider=provider, schema=schema)
-        except _TransportError as exc:
+        except _RequestDiagnostic as exc:
             properties = schema["properties"]
             phase = "analise_parcial"
             if "complementos" in properties:
@@ -1373,7 +1445,8 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
                             "respostas_anteriores": responses_received, "timeout_segundos": round(exc.timeout, 3),
                             "duracao_segundos": round(time.monotonic() - started, 3)},
             })
-            raise v.AnvisaError(f"{exc} Diagnóstico: {reference}.") from None
+            error = v.AnvisaOutputLimit if isinstance(exc, v.AnvisaOutputLimit) else v.AnvisaError
+            raise error(f"{exc} Diagnóstico: {reference}.") from None
         responses_received += 1
         if measurement := getattr(result, "metrics", None):
             metrics.append(measurement)

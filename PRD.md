@@ -1153,7 +1153,8 @@ a faixa fica pendente para a chamada final. O renderizador valida a cobertura
 da faixa na consolidação antes de gerar o PDF.
 
 O Luna usa referências às linhas numeradas para as evidências das fichas e
-do inventário, inclusive para indicar o início e o fim dos blocos. Um
+do inventário, inclusive para indicar o início e o fim dos blocos. Cada
+linha textual enviada exibe a referência completa de página e linha. Um
 intervalo de evidência pode atravessar páginas consecutivas enviadas.
 O renderizador recupera o trecho literal de cada página do Markdown,
 confere a ordem dos limites e valida as páginas permitidas antes da síntese.

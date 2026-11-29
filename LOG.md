@@ -7292,3 +7292,19 @@ independente equivalente, continuou rejeitada.
 Os 186 testes focados e a suíte completa com 589 aprovações
 passaram. O renderizador ficou saudável, o acesso ao modelo respondeu
 HTTP 200 e a execução real 147 começou a partir do Markdown salvo.
+
+Na execução 147, a primeira chamada devolveu 28 fichas, seis blocos
+e oito páginas pendentes. Uma ficha de exclusão citou uma linha
+inexistente em página declarada analisada. A resposta não continha
+vínculo de inventário nem evidência independente para recuperar a
+referência. A validação interrompeu a tentativa em 4min00s.
+
+A origem passou a exibir a referência completa no início de cada
+linha textual. O mapa do renderizador e as regras de validação
+permanecem. Na reprodução da entrada da execução 147, os rótulos
+acrescentaram 107.801 bytes na maior janela e 80.262 na menor.
+O resultado inválido anterior não tinha comprovação e segue rejeitado.
+
+Os 186 testes focados e a suíte completa com 589 aprovações passaram.
+O renderizador ficou saudável e a execução real 149 começou pelo
+Markdown salvo após a checagem de acesso ao modelo.

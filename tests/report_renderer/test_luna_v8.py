@@ -3,6 +3,7 @@ import errno
 import hashlib
 import io
 import json
+import re
 from types import SimpleNamespace
 from urllib.error import URLError
 from zipfile import ZipFile
@@ -86,7 +87,7 @@ def test_luna_indice_compacto_reconstroi_ocorrencias_e_escopos():
     ]
     assert body["paginas_contexto"] == [1]
     assert references["P1-L4"] == (1, 4, f"Continuação {first}")
-    assert f"[4] Continuação {first}" in body["markdown_documental"]
+    assert f"[P1-L4] Continuação {first}" in body["markdown_documental"]
 
 
 def test_luna_informa_limites_textuais_das_paginas_enviadas_preservando_rotulos():
@@ -94,14 +95,18 @@ def test_luna_informa_limites_textuais_das_paginas_enviadas_preservando_rotulos(
         1: "\n\nInício na linha três\n\nFim na linha cinco\n\n---\n",
         2: "\nLinha única\n\n",
         3: "\n---\n\n",
-        4: "Contexto com início na primeira linha\n\n\nLinha quatro\n",
+        4: "\nContexto textual\n\n\n[1] Número literal no Markdown\n",
         5: "Fora da janela\n",
     }
     data, references = luna._input(pages, [2, 3], [1, 2, 3, 4])
-    assert data["limites_linhas_por_pagina"] == {"1": [3, 5], "2": [2, 2], "4": [1, 4]}
+    assert data["limites_linhas_por_pagina"] == {"1": [3, 5], "2": [2, 2], "4": [2, 5]}
     assert data["paginas_contexto"] == [1, 4]
-    assert "[3] Início na linha três\n\n[5] Fim na linha cinco" in data["markdown_documental"]
-    assert "[1] Contexto com início na primeira linha\n\n\n[4] Linha quatro" in data["markdown_documental"]
+    assert "[P1-L3] Início na linha três\n\n[P1-L5] Fim na linha cinco" in data["markdown_documental"]
+    assert "[P4-L2] Contexto textual\n\n\n[P4-L5] [1] Número literal no Markdown" in data["markdown_documental"]
+    assert re.sub(r"(?m)^\[P[0-9]+-L[0-9]+\] ", "", data["markdown_documental"]) == "".join(
+        f"## Página {page}{pages[page]}" for page in [1, 2, 3, 4]
+    )
+    assert references["P1-L3"] == (1, 3, "Início na linha três")
     assert references["P1-L4"] == (1, 4, "")
     assert references["P1-L7"] == (1, 7, "---")
     assert "P5-L1" not in references
@@ -615,7 +620,7 @@ def test_luna_analisa_em_ordem_e_renderiza_sintese_com_evidencias_de_fronteira(m
             calls.append(targets)
             start = targets[-1] if targets[0] == 1 else targets[0]
             other = 5 if start == 4 else 4
-            assert f"## Página {other}\n[2] Evento A{other}" in data["markdown_documental"]
+            assert f"## Página {other}\n[P{other}-L2] Evento A{other}" in data["markdown_documental"]
             assert data["indice_ocorrencias_literais"]["4"] == [[2, "25351.004110/2026-19"]]
             assert (4 in data["paginas_alvo"]) == (start == 4)
             record = full_record(start)
@@ -1643,7 +1648,7 @@ def test_luna_preserva_bloco_fechado_na_pagina_de_fronteira(monkeypatch, diagnos
 
         work, = data["pendencias"]
         assert work["parte"] == 2
-        assert "## Página 8\n[2] Evento A8\n[3] Evento B8" in work["markdown_documental"]
+        assert "## Página 8\n[P8-L2] Evento A8\n[P8-L3] Evento B8" in work["markdown_documental"]
         if preserve:
             assert work["paginas_alvo"] == [7, 8]
             assert work["paginas_enviadas"] == list(range(5, 11))
@@ -1723,7 +1728,7 @@ def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagno
         assert [part["paginas"][0]["pagina"] for part in data["partes"]] == [1, 100]
         work, = data["pendencias"]
         assert work["parte"] == 2 and work["paginas_alvo"] == pending
-        assert "## Página 114\n[2] Evento A114" in work["markdown_documental"]
+        assert "## Página 114\n[P114-L2] Evento A114" in work["markdown_documental"]
         assert "## Página 100\n" not in work["markdown_documental"]
         assert data["partes"][1]["registros"] == [full_record(114)]
         supplement = response(pending, [full_record(114), {**full_record(167), "id": "ANV8-P166-A"}])

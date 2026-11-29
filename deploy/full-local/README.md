@@ -40,6 +40,12 @@ Em uma stack nova, importe e publique os workflows como indicado em
 [Acessos e workflows](#acessos-e-workflows). Use os mesmos três arquivos Compose
 ao operar nesse modo. A stack de produção usa a configuração do Compose da raiz.
 
+Para um teste autorizado com GPT-6.1 Terra no fluxo de três chamadas da
+API direta, configure `ANVISA_TERRA_TEST_SUBMISSION` com o ID do protocolo
+e recrie somente o renderizador. O teto cumulativo de US$ 30 é aplicado ao
+protocolo no volume privado de diagnósticos. O orçamento fica preservado
+entre novas tentativas e recriações do contêiner.
+
 ### OpenRouter
 
 Para analisar pelo OpenRouter com os dois arquivos Compose padrão da stack

@@ -6,6 +6,7 @@ import hmac
 import io
 import json
 import os
+from contextlib import nullcontext
 from html import escape
 from typing import Any
 
@@ -18,7 +19,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from . import analysis_checkpoint, anvisa_pdf, anvisa_v8, diagnostics, incremental, luna_v8
+from . import analysis_checkpoint, anvisa_pdf, anvisa_v8, diagnostics, incremental, luna_v8, terra_budget
 
 REPORT_VERSION = "1.3.0"
 BRAND_NAVY = "#123B5D"
@@ -724,6 +725,10 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
         context = diagnostics.diagnostic_context(payload.get("diagnostic_context"))
     except ValueError:
         raise HTTPException(status_code=422, detail="Contexto de diagnóstico inválido.") from None
+    terra_submission = os.environ.get("ANVISA_TERRA_TEST_SUBMISSION", "").strip()
+    use_terra = bool(terra_submission and context.get("submission_id") == terra_submission)
+    if use_terra and provider != "openai":
+        raise HTTPException(status_code=503, detail="IA: o teste Terra requer a API direta da OpenAI.")
     try:
         timeout = int(os.environ.get("OPENROUTER_TIMEOUT_SECONDS", "0"))
         if not 0 <= timeout <= 14400:
@@ -743,13 +748,18 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
                 raise HTTPException(status_code=409, detail="O protocolo tem checkpoint Terra. Use Terra para retomar o progresso.")
             writer = diagnostics.DiagnosticWriter(source_hash, context)
             if model == luna_v8.MODEL:
-                records, coverage = luna_v8.analyze(markdown, page_count, expected_hash, key, timeout,
-                                                   provider=provider, diagnostic_sink=writer)
+                ledger_context = terra_budget.checkpoint_for(terra_submission) if use_terra else nullcontext()
+                with ledger_context as ledger:
+                    budget = terra_budget.TerraBudget(ledger) if use_terra else None
+                    records, coverage = luna_v8.analyze(markdown, page_count, expected_hash, key, timeout,
+                                                       provider=provider, diagnostic_sink=writer, budget=budget)
             else:
                 records, coverage = anvisa_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                      diagnostic_sink=writer, checkpoint_store=checkpoint)
         coverage["fonte"]["nome"] = filename
         coverage["avisos"] = warnings
+    except terra_budget.BudgetPaused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except anvisa_v8.AnvisaError as exc:
         status = 502 if str(exc).startswith("IA:") else 422
         raise HTTPException(status_code=status, detail=str(exc)) from None

@@ -7340,3 +7340,25 @@ Não há correção documental comprovada para essa resposta. Uma consulta
 de metadados no mesmo dia confirmou acesso ao `gpt-6.1-sol` na API direta.
 Qualquer validação com outro modelo depende de autorização para uma nova
 tentativa com o documento.
+
+## 29/11/2026 — Testa Terra na API direta com teto cumulativo
+
+O responsável autorizou reprocessar o protocolo pela API direta da
+OpenAI com `gpt-6.1-terra`, mantendo as duas análises em sequência, a
+consolidação e o limite cumulativo de US$ 30. O seletor local vale para
+um protocolo autorizado. A conferência de cobertura e de evidências
+continua obrigatória para gerar o PDF.
+
+O renderizador reserva saldo antes de enviar cada chamada Standard à
+Responses API. O cálculo usa as tarifas do Terra verificadas em
+29/11/2026, inclui a escrita de cache de 30 minutos e a margem regional.
+O estado do orçamento persiste em volume privado e mantém a reserva
+quando a API não informa consumo verificável. Atingido o limite de
+admissão, a aplicação pausa antes da próxima chamada.
+
+Na stack local, a suíte Python registrou 602 aprovações. Os testes
+sintéticos verificaram as três chamadas em sequência, a persistência
+do orçamento e o bloqueio do envio quando a reserva não cabe. A API
+direta respondeu com o modelo Terra em uma chamada com dados
+fictícios, contabilizada no teto com 160 microdólares comprometidos.
+A execução real 153 começou pelo Markdown salvo.

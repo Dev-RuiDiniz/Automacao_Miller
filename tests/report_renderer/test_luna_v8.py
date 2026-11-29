@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
-from infra.report_renderer import anvisa_v8 as v, luna_v8 as luna, transport
+from infra.report_renderer import anvisa_v8 as v, luna_v8 as luna, terra_budget, transport
 from infra.report_renderer.app import app
 from tests.report_renderer.test_incremental import checkpoint, full_record, response as incremental_response, source
 
@@ -63,6 +63,80 @@ def _mock_responses(content, **fields):
                       + _sse_event("response.created", response={"status": "in_progress"})
                       + _sse_event("response.output_text.delta", delta='{"fragmento":true}')
                       + _sse_event("response." + body["status"], response=body))
+
+
+def test_terra_analisa_duas_faixas_e_consolida_com_orcamento_persistido(monkeypatch, diagnostics_root):
+    calls = []
+
+    def open_request(request, *, timeout):
+        assert request.full_url == luna.OPENAI_RESPONSES_URL
+        payload = json.loads(request.data)
+        assert payload["model"] == terra_budget.MODEL
+        assert payload["service_tier"] == "default"
+        assert payload["prompt_cache_options"] == {"mode": "implicit", "ttl": "30m"}
+        assert payload["stream"] and not payload["store"] and not payload["background"]
+        data = json.loads(payload["input"][-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets:
+            result = response(targets)
+        else:
+            assert [part["paginas"][0]["pagina"] for part in data["partes"]] == [1, 2]
+            result = {"sintese": []}
+        return _mock_responses([{"type": "output_text", "text": json.dumps(result)}],
+                               model=terra_budget.MODEL, service_tier="default",
+                               usage={"input_tokens": 2000, "output_tokens": 300})
+
+    monkeypatch.setenv("ANVISA_TERRA_TEST_SUBMISSION", "protocolo-sintetico")
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
+                                                         headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 200, result.text
+    assert calls == [[1], [2], None]
+    assert base64.b64decode(result.json()["report_pdf_base64"]).startswith(b"%PDF-")
+    context = result.json()["report_context"]
+    assert context["model"] == terra_budget.MODEL
+    assert context["analysis_checkpoint"]["chamadas"] == 3
+    expected = {"microdolares_comprometidos": 13_200, "chamadas": 3}
+    assert context["analysis_checkpoint"]["orcamento_terra"] == expected
+    with terra_budget.checkpoint_for("protocolo-sintetico") as ledger:
+        assert ledger.load() == expected
+
+
+def test_terra_pausa_antes_de_enviar_quando_o_saldo_nao_cobre_a_reserva(monkeypatch, diagnostics_root):
+    saved = {"microdolares_comprometidos": 29_000_000, "chamadas": 17}
+    with terra_budget.checkpoint_for("protocolo-sintetico") as ledger:
+        ledger.save(saved)
+
+    def unexpected_request(*_):
+        pytest.fail("Uma chamada sem saldo reservado não pode ser enviada.")
+
+    monkeypatch.setenv("ANVISA_TERRA_TEST_SUBMISSION", "protocolo-sintetico")
+    monkeypatch.setattr(luna, "build_opener", unexpected_request)
+    result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
+                                                         headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 409 and "ORÇAMENTO PAUSADO" in result.json()["detail"]
+    with terra_budget.checkpoint_for("protocolo-sintetico") as ledger:
+        assert ledger.load() == saved
+
+
+@pytest.mark.parametrize("has_usage", [True, False])
+def test_terra_contabiliza_falha_e_preserva_reserva_sem_uso(monkeypatch, diagnostics_root, has_usage):
+    def open_request(request, *, timeout):
+        if not has_usage:
+            raise URLError(TimeoutError())
+        return _mock_responses([], model=terra_budget.MODEL, status="incomplete", service_tier="default",
+                               incomplete_details={"reason": "max_output_tokens"},
+                               usage={"input_tokens": 280_000, "output_tokens": 48_000})
+
+    monkeypatch.setenv("ANVISA_TERRA_TEST_SUBMISSION", "protocolo-sintetico")
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=_payload(source(2)),
+                                                         headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 502, result.text
+    expected = 1_166_000 if has_usage else 3_283_500
+    with terra_budget.checkpoint_for("protocolo-sintetico") as ledger:
+        assert ledger.load() == {"microdolares_comprometidos": expected, "chamadas": 1}
 
 
 def test_luna_indice_compacto_reconstroi_ocorrencias_e_escopos():
@@ -179,7 +253,7 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
     ("eof", v.AnvisaError, "falha de conexão ou tempo limite"),
     ("terminal_sem_fim_de_evento", v.AnvisaError, "falha de conexão ou tempo limite"),
     ("evento_erro", v.AnvisaError, "incompleta ou interrompida"),
-    ("evento_grande", v.AnvisaError, "resposta HTTP do Luna inválida"),
+    ("evento_grande", v.AnvisaError, "resposta HTTP do modelo inválida"),
 ])
 def test_luna_rejeita_resposta_final_invalida_sem_fallback(monkeypatch, case, error, message):
     calls = []

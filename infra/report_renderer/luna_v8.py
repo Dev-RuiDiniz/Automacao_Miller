@@ -1,4 +1,4 @@
-"""Análise sequencial e síntese do relatório Anvisa V8 com Luna."""
+"""Análise sequencial e síntese do relatório Anvisa V8."""
 
 import errno
 import hashlib
@@ -17,7 +17,7 @@ from itertools import accumulate
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
-from . import anvisa_v8 as v, transport
+from . import anvisa_v8 as v, terra_budget, transport
 
 OPENAI_MODEL = "gpt-6-luna"
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -266,13 +266,13 @@ class _TransportError(_RequestDiagnostic):
             failure["motivo"] = "conexao"
         elif isinstance(cause, HTTPProtocolError):
             failure["motivo"] = "http_incompleto"
-        super().__init__(f"IA: falha de conexão ou tempo limite na chamada ao Luna via {provider}.", failure, timeout)
+        super().__init__(f"IA: falha de conexão ou tempo limite na chamada ao modelo via {provider}.", failure, timeout)
 
 
 class _ResponsesOutputLimit(_RequestDiagnostic, v.AnvisaOutputLimit):
     def __init__(self, timeout, metrics):
         self.incomplete_metrics = metrics
-        super().__init__("IA: resposta do Luna incompleta por limite de saída.",
+        super().__init__("IA: resposta do modelo incompleta por limite de saída.",
                          {"etapa": "leitura", "motivo": "limite_saida"}, timeout)
 
 
@@ -280,7 +280,7 @@ _SSE_RESPONSE_STATES = {"response.completed": "completed", "response.incomplete"
                         "response.failed": "failed"}
 
 
-def _response_stream_error(reason, timeout, message="IA: resposta do Luna incompleta ou interrompida."):
+def _response_stream_error(reason, timeout, message="IA: resposta do modelo incompleta ou interrompida."):
     return _RequestDiagnostic(message, {"etapa": "leitura", "motivo": reason}, timeout)
 
 
@@ -347,11 +347,11 @@ def _usage_metrics(usage, *, responses_api):
     return metrics
 
 
-def _responses_content(body, timeout):
+def _responses_content(body, timeout, model=OPENAI_MODEL):
     status = body["status"]
     incomplete = body.get("incomplete_details")
     if status == "incomplete" and isinstance(incomplete, dict) and incomplete.get("reason") == "max_output_tokens":
-        metrics = _usage_metrics(body.get("usage"), responses_api=True) if _matches_model(body, OPENAI_MODEL) else {}
+        metrics = _usage_metrics(body.get("usage"), responses_api=True) if _matches_model(body, model) else {}
         raise _ResponsesOutputLimit(timeout, metrics)
     if status != "completed" or body.get("error") or incomplete:
         raise _response_stream_error("resposta_incompleta", timeout)
@@ -372,28 +372,33 @@ def _responses_content(body, timeout):
     return "".join(fragments)
 
 
-def _request(messages, key, remaining, *, provider, schema):
+def _request(messages, key, remaining, *, provider, schema, budget=None):
     direct = provider == "openai"
-    model = OPENAI_MODEL if direct else MODEL
+    if budget is not None and not direct:
+        raise v.AnvisaError("IA: o teste Terra requer a API direta da OpenAI.")
+    model = terra_budget.MODEL if budget is not None else (OPENAI_MODEL if direct else MODEL)
     provider_name = "OpenAI" if direct else "OpenRouter"
     properties = schema["properties"]
     has_complements = "complementos" in properties
     dense_analysis = ("registros" in properties
                       and len(messages[-1]["content"].encode()) >= DENSE_REQUEST_BYTES)
-    responses_api = direct and (has_complements or dense_analysis)
+    detailed = direct and (has_complements or dense_analysis)
+    responses_api = detailed or budget is not None
     stream_deadline = time.monotonic() + remaining if responses_api and remaining is not None else None
     effort = "medium"
-    if responses_api:
+    if detailed:
         effort = "max" if has_complements else "xhigh"
     limit = DENSE_OPENAI_TIMEOUT if responses_api else REQUEST_TIMEOUT
     timeout = limit if remaining is None else min(remaining, limit)
-    output_limit = 128_000 if responses_api else 48_000
+    output_limit = terra_budget.MAX_OUTPUT_TOKENS if detailed else 48_000
     schema_format = {"name": "miller_anvisa_v8", "strict": False, "schema": schema}
     payload = {"model": model, "stream": responses_api}
     if responses_api:
         endpoint = OPENAI_RESPONSES_URL
         payload.update(input=messages, reasoning={"effort": effort}, store=False, background=False,
                        max_output_tokens=output_limit, text={"format": {"type": "json_schema", **schema_format}})
+        if budget is not None:
+            payload.update(service_tier="default", prompt_cache_options={"mode": "implicit", "ttl": "30m"})
     else:
         endpoint = OPENAI_URL if direct else v.URL
         payload.update(messages=messages, max_completion_tokens=output_limit,
@@ -413,6 +418,8 @@ def _request(messages, key, remaining, *, provider, schema):
     if responses_api:
         headers["Accept"] = "text/event-stream"
     request = Request(endpoint, data=v._json(payload), headers=headers, method="POST")
+    if budget is not None:
+        reservation = budget.reserve(output_limit)
     stage = "abertura"
     try:
         with build_opener(v._NoRedirect()).open(request, timeout=timeout) as response:
@@ -424,28 +431,37 @@ def _request(messages, key, remaining, *, provider, schema):
     except HTTPError as exc:
         status = exc.code
         exc.close()
-        raise v.AnvisaError(f"IA: {provider_name} retornou HTTP {status} para o Luna.") from None
+        if budget is not None:
+            raise _RequestDiagnostic(f"IA: {provider_name} retornou HTTP {status} para {model}.",
+                                     {"etapa": stage, "motivo": "http", "status": status}, timeout) from None
+        raise v.AnvisaError(f"IA: {provider_name} retornou HTTP {status} para {model}.") from None
     except (OSError, HTTPProtocolError) as exc:
         raise _TransportError(provider_name, stage, timeout, exc) from None
     except _RequestDiagnostic:
         raise
     except (ValueError, UnicodeError, RecursionError):
         if responses_api:
-            raise _response_stream_error("evento_invalido", timeout, "IA: resposta HTTP do Luna inválida.") from None
-        raise v.AnvisaError("IA: resposta HTTP do Luna inválida.") from None
+            raise _response_stream_error("evento_invalido", timeout, "IA: resposta HTTP do modelo inválida.") from None
+        raise v.AnvisaError("IA: resposta HTTP do modelo inválida.") from None
     try:
+        if budget is not None:
+            service_tier = body.get("service_tier")
+            if service_tier not in (None, "default"):
+                raise _response_stream_error("tarifacao_inesperada", timeout)
+            if service_tier == "default" and _matches_model(body, model):
+                budget.settle(reservation, _usage_metrics(body.get("usage"), responses_api=True), output_limit)
         if responses_api:
-            content = _responses_content(body, timeout)
+            content = _responses_content(body, timeout, model)
         else:
             choice = body["choices"][0]
             if choice["finish_reason"] == "length":
-                raise v.AnvisaOutputLimit("IA: resposta do Luna incompleta por limite de saída.")
+                raise v.AnvisaOutputLimit("IA: resposta do modelo incompleta por limite de saída.")
             if (choice["finish_reason"] != "stop" or choice.get("error") or body.get("error")
                     or choice["message"].get("refusal")):
-                raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
+                raise v.AnvisaError("IA: resposta do modelo incompleta ou interrompida.")
             content = choice["message"]["content"]
         if not _matches_model(body, model):
-            raise v.AnvisaError(f"IA: a resposta de {provider_name} não confirmou o modelo Luna solicitado.")
+            raise v.AnvisaError(f"IA: a resposta de {provider_name} não confirmou o modelo solicitado ({model}).")
         result = json.loads(content)
         if not isinstance(result, dict):
             raise ValueError
@@ -456,7 +472,7 @@ def _request(messages, key, remaining, *, provider, schema):
     except v.AnvisaError:
         raise
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
-        raise v.AnvisaError("IA: o Luna não retornou o JSON esperado.") from None
+        raise v.AnvisaError("IA: o modelo não retornou o JSON esperado.") from None
 
 
 def _restore_literal_evidence(result, pages, sent):
@@ -1248,7 +1264,7 @@ def _part(pages, targets, base, request, diagnose):
             "resposta_rejeitada": result,
             **rejected_drafts,
         })
-        raise v.AnvisaError(f"VALIDAÇÃO: parte {targets[0]}–{targets[-1]} do Luna rejeitada. Diagnóstico: {reference}.") from None
+        raise v.AnvisaError(f"VALIDAÇÃO: parte {targets[0]}–{targets[-1]} rejeitada. Diagnóstico: {reference}.") from None
 
 
 def _record_page(record):
@@ -1517,10 +1533,10 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
         reference = diagnose({"falha": exc.diagnostic, "partes_validadas": inputs,
                               "pendencias": data.get("pendencias", []), "resposta_rejeitada": result})
         label = "consolidação final" if "pendencias" in data else "síntese final"
-        raise v.AnvisaError(f"VALIDAÇÃO: {label} do Luna rejeitada. Diagnóstico: {reference}.") from None
+        raise v.AnvisaError(f"VALIDAÇÃO: {label} rejeitada. Diagnóstico: {reference}.") from None
 
 
-def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diagnostic_sink):
+def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diagnostic_sink, budget=None):
     source_hash = hashlib.sha256(markdown.encode()).hexdigest()
     markers = list(v.PAGE.finditer(markdown))
     if source_hash != expected_hash or page_count < 1 or [int(m[1]) for m in markers] != list(range(1, page_count + 1)):
@@ -1535,7 +1551,7 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         raise v.AnvisaError("VALIDAÇÃO: arquivo do prompt V8 indisponível.") from None
     if v._sha(prompt) != v.PROMPT_HASH:
         raise v.AnvisaError("VALIDAÇÃO: o prompt instalado diverge do V8 aprovado.")
-    model = OPENAI_MODEL if provider == "openai" else MODEL
+    model = terra_budget.MODEL if budget is not None else (OPENAI_MODEL if provider == "openai" else MODEL)
     deadline = time.monotonic() + timeout if timeout else None
     metrics = []
     responses_received = 0
@@ -1545,9 +1561,9 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         started = time.monotonic()
         remaining = deadline - started if deadline is not None else None
         if remaining is not None and remaining <= 0:
-            raise v.AnvisaError("IA: prazo total da análise Luna atingido.")
+            raise v.AnvisaError("IA: prazo total da análise atingido.")
         try:
-            result = _request(messages, key, remaining, provider=provider, schema=schema)
+            result = _request(messages, key, remaining, provider=provider, schema=schema, budget=budget)
         except _RequestDiagnostic as exc:
             properties = schema["properties"]
             phase = "analise_parcial"
@@ -1570,10 +1586,12 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         if measurement := getattr(result, "metrics", None):
             metrics.append(measurement)
         if deadline is not None and time.monotonic() >= deadline:
-            raise v.AnvisaError("IA: prazo total da análise Luna atingido.")
+            raise v.AnvisaError("IA: prazo total da análise atingido.")
         return result
 
     def diagnose(details):
+        if budget is not None:
+            details = {"orcamento_terra": budget.state, **details}
         return diagnostic_sink({"model": model, "provider": provider, "prompt_sha256": v.PROMPT_HASH,
                                 "metricas_chamadas": metrics, **details})
 
@@ -1598,6 +1616,8 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         "totais_por_categoria": dict(Counter(record["categoria"] for record in records if record["destino"] == "incluido")),
         "ultimo_bloco_fechado": page_count, "eventos_abertos": [], "proximo_bloco": None,
         "pendencias_integridade": [], "evidencias_literais_conferidas": sum(part[3] for part in parts),
-        "processamento_incremental": {"modo": "luna_analise_e_sintese", "chamadas": len(parts) + 1,
-                                      "lotes_reutilizados": 0, "metricas_chamadas": metrics},
+        "processamento_incremental": {"modo": "luna_analise_e_sintese" if budget is None else "terra_analise_e_sintese",
+                                      "chamadas": len(parts) + 1, "lotes_reutilizados": 0,
+                                      "metricas_chamadas": metrics,
+                                      **({"orcamento_terra": budget.state} if budget is not None else {})},
     }

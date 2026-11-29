@@ -49,6 +49,11 @@ A implantação na VPS e a retomada do documento do cliente permanecem pendentes
 
 ## Leitura em um minuto
 
+**29/11/2026 — Ensaio local autorizado com GPT-6.1 Terra.** O teste usa
+o Markdown salvo pelo fluxo da API direta e mantém duas análises em
+sequência e uma consolidação. O teto cumulativo do protocolo é de
+US$ 30. A conclusão depende da geração e checagem do PDF real.
+
 **28/11/2026 — Anvisa V8 Luna em sequência.** A implementação analisa as duas
 faixas em ordem, valida as respostas e pede a síntese que integra o PDF único.
 O corte por tamanho e densidade de identificadores distribui a carga entre

@@ -1271,6 +1271,15 @@ A retomada Luna reutiliza o Markdown persistido e refaz as fases de análise
 e síntese quando ainda não houver relatório validado. Os checkpoints Terra
 ficam preservados para a retomada com o modelo original.
 
+O ensaio autorizado com `gpt-6.1-terra` na API direta reutiliza essa
+mesma divisão, validação e consolidação. O complemento local limita o
+ensaio a um protocolo e a US$ 30 acumulados, incluindo novas tentativas.
+O renderizador persiste uma reserva pelo custo máximo antes de cada
+chamada e recalcula o compromisso pelo uso informado na modalidade
+Standard, usando tarifas conservadoras. Uma falha sem dados de consumo
+mantém a reserva. Se o saldo não cobrir outra chamada, a análise pausa
+antes do envio e aguarda decisão do responsável.
+
 ## Decisão de arquitetura híbrida — 2026-10-27
 
 O fluxo alvo passa a separar leitura mecânica, busca de lacunas e interpretação:

@@ -1248,6 +1248,9 @@ e preserva divergências e ausências documentais como ressalvas fundamentadas.
 Uma pendência deve ficar no menor bloco demonstrável por limites literais.
 Blocos distintos podem compartilhar páginas quando seus intervalos de linhas
 são independentes e nenhuma unidade é dividida.
+As chamadas que recebem Markdown numerado incluem grupos de leitura de até
+seis páginas contíguas. Os grupos organizam a conferência dentro da mesma
+resposta e as linhas da fonte determinam as fronteiras de cada unidade.
 Se a terceira chamada tiver complementos, cada parte afetada devolve sua
 revisão. Uma lacuna técnica remanescente fica no bloco e nas páginas afetadas,
 mantém a resposta no diagnóstico e interrompe a tentativa.

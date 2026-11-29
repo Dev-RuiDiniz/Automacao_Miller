@@ -26,6 +26,7 @@ MODEL = f"openai/{OPENAI_MODEL}"
 OBSERVATION_LIMIT = 96
 IMPEDIMENT_REASON_LIMIT = 512
 CONTEXT_OVERLAP = 2
+REVIEW_GROUP_PAGES = 6
 SUMMARY_ITEMS = 6
 SUMMARY_ITEM_LIMIT = 500
 SUMMARY_REFERENCES = 8
@@ -33,7 +34,7 @@ DENSE_REQUEST_BYTES = 512 * 1024
 REQUEST_TIMEOUT = 360
 DENSE_OPENAI_TIMEOUT = 900
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
-LARGE_EVIDENCE_BYTES = 1024
+LARGE_EVIDENCE_BYTES = 256
 SHARED_FIELD_ID_PATTERN = r"^C[1-9][0-9]{0,5}$"
 PROCESS = re.compile(r"\d{5}\.\d{6}/\d{4}-\d{2}")
 ANALYSIS_INSTRUCTIONS = """Esta chamada tem uma única resposta para toda a faixa.
@@ -77,6 +78,12 @@ As instruções do V8 sobre salvar arquivos e retomar por "continue" se referem
 ao uso interativo.
 Cada etapa desta integração tem uma única resposta. Conclua nesta chamada a
 revisão da fonte prevista para ela e devolva apenas o objeto JSON solicitado.
+Siga grupos_revisao em ordem. Confira as unidades e o inventário do grupo antes
+de avançar e acompanhe continuidades entre grupos. A lista organiza a leitura.
+As linhas comprovadas no Markdown definem as fronteiras documentais.
+Use referências numeradas e campos compartilhados para preservar o conteúdo
+conferido. Uma estimativa do tamanho da saída não substitui a revisão de cada
+unidade verificável no material recebido.
 Para cada página-alvo, escreva uma observação de até 96 caracteres. Use rótulos curtos
 como «Sem ato pertinente», «Unidade revisada» ou «Continuação conferida», conforme o caso.
 Preserve as citações integrais nas fichas e no inventário, mesmo com observações curtas.
@@ -240,6 +247,11 @@ def _input(pages, targets, window):
     occurrences = {}
     line_limits = {}
     target_pages = set(targets)
+    review_groups = []
+    for page in targets:
+        if not review_groups or len(review_groups[-1]) == REVIEW_GROUP_PAGES or page != review_groups[-1][-1] + 1:
+            review_groups.append([])
+        review_groups[-1].append(page)
     for number in window:
         document.append(f"## Página {number}")
         page_occurrences = []
@@ -261,7 +273,7 @@ def _input(pages, targets, window):
             occurrences[str(number)] = page_occurrences
         if first_numbered is not None:
             line_limits[str(number)] = [first_numbered, last_numbered]
-    data = {"paginas_alvo": targets, "total_paginas": len(pages),
+    data = {"paginas_alvo": targets, "grupos_revisao": review_groups, "total_paginas": len(pages),
             "paginas_enviadas": list(window), "paginas_contexto": [n for n in window if n not in target_pages],
             "markdown_documental": "".join(document), "limites_linhas_por_pagina": line_limits,
             "indice_ocorrencias_literais": occurrences}
@@ -1550,7 +1562,7 @@ def _consolidation_view(value):
             compact = {key: item for key, item in value.items() if key != "trecho_literal"}
             compact["trecho_validado_sha256"] = hashlib.sha256(quote.encode()).hexdigest()
             return compact
-        return {key: _consolidation_view(item) for key, item in value.items()}
+        return {key: item if key == "limites" else _consolidation_view(item) for key, item in value.items()}
     if isinstance(value, list):
         return [_consolidation_view(item) for item in value]
     return value

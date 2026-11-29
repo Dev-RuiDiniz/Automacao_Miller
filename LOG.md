@@ -7515,3 +7515,18 @@ e identifica as páginas e blocos afetados. A validação continua a
 bloquear o PDF com pendências. O replay conservou os bloqueios legítimos
 das execuções 163, 167 e 169. A suíte Python registrou 641 aprovações
 e 15 testes ignorados, e a execução real 171 retomou o Markdown salvo.
+
+Na execução 171, a terceira chamada produziu dois complementos e a
+síntese. A validação ainda encontrou 29 páginas explicitamente pendentes
+entre os 36 alvos da consolidação. A execução encerrou em 39min54s
+sem PDF, com US$ 38,264899 comprometidos desde o início e US$ 14,726292
+no ciclo renovado.
+
+A revisão reproduziu as pendências das duas partes com a fonte íntegra.
+As referências devolvidas existiam nas janelas enviadas, mas faltava
+inventariar unidades. O renderizador passou a organizar a leitura em
+grupos contíguos dentro das mesmas chamadas e a compactar citações já
+validadas na consolidação. No replay, a entrada caiu cerca de 119 kB,
+com os mesmos alvos, fronteiras e originais preservados. Os 642 testes
+Python no contêiner passaram, com 15 ignorados. A execução real 173
+retomou o Markdown salvo com essa versão.

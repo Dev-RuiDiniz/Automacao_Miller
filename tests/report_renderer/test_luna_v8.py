@@ -200,6 +200,16 @@ def test_terra_contabiliza_falha_e_preserva_reserva_sem_uso(monkeypatch, diagnos
         assert ledger.load() == {"microdolares_comprometidos": expected, "chamadas": 1}
 
 
+def test_luna_agenda_grupos_contiguos_sem_incluir_paginas_de_contexto():
+    pages = {n: f"\nTexto da página {n}\n" for n in range(1, 15)}
+    targets = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13]
+    data, references = luna._input(pages, targets, range(1, 15))
+    assert data["grupos_revisao"] == [[1, 2, 3, 4, 5, 6], [7, 8], [10, 11], [13]]
+    assert data["paginas_alvo"] == targets
+    assert data["paginas_contexto"] == [9, 12, 14]
+    assert references["P9-L2"] == (9, 2, "Texto da página 9")
+
+
 def test_luna_indice_compacto_reconstroi_ocorrencias_e_escopos():
     first = "11111.222222/2026-01"
     second = "33333.444444/2026-02"
@@ -798,7 +808,7 @@ def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
 
 
 def test_luna_reduz_evidencia_longa_na_sintese_e_preserva_literal_no_pacote(monkeypatch):
-    quote = "Trecho sintético para conferir a fonte. " * 60
+    quote = "Trecho sintético para conferir a fonte. " * 8
     text = source(2).replace("Evento C1\n", f"Evento C1\n{quote}\n")
     evidence = {"pagina": 1, "trecho_literal": quote}
     calls = []
@@ -807,17 +817,21 @@ def test_luna_reduz_evidencia_longa_na_sintese_e_preserva_literal_no_pacote(monk
         data = json.loads(messages[-1]["content"])
         calls.append(data.get("paginas_alvo"))
         if "partes" in data:
-            record = data["partes"][0]["registros"][0]
+            part = data["partes"][0]
+            record = part["registros"][0]
             assert record["ato"]["evidencias"] == [{"pagina": 1, "trecho_literal": "Evento A1"}]
             assert record["ressalvas"] == [{
                 "pagina": 1, "trecho_validado_sha256": hashlib.sha256(quote.encode()).hexdigest(),
             }]
+            assert part["reconciliacao_anexos"][0]["limites"]["fim"] == evidence
             return {"sintese": [{"texto": "Ficha validada.", "ids_eventos": ["ANV8-P1-A"]}]}
         if data["paginas_alvo"] == [2]:
             return response([2])
         record = full_record(1)
         record["ressalvas"] = [evidence]
-        return response([1], [record])
+        result = response([1], [record])
+        result["reconciliacao_anexos"][0]["limites"]["fim"] = "P1-L5"
+        return result
 
     monkeypatch.setattr(luna, "_request", request)
     result = _client(monkeypatch, provider="openai").post(
@@ -828,6 +842,8 @@ def test_luna_reduz_evidencia_longa_na_sintese_e_preserva_literal_no_pacote(monk
     with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
         record = json.loads(bundle.read("dados_anvisa_v8.jsonl"))
         assert record["ressalvas"] == [evidence]
+        coverage = json.loads(bundle.read("cobertura_anvisa_v8.json"))
+        assert coverage["reconciliacao_anexos"][0]["limites"]["fim"] == evidence
         assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
 
 
@@ -2175,9 +2191,11 @@ def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagno
         calls.append(data)
         if len(calls) == 1:
             assert data["paginas_alvo"] == first
+            assert [page for group in data["grupos_revisao"] for page in group] == first
             return response(first, [full_record(1)])
         if len(calls) == 2:
             assert data["paginas_alvo"] == second
+            assert [page for group in data["grupos_revisao"] for page in group] == second
             draft = full_record(167)
             draft["ato"]["evidencias"][0]["trecho_literal"] = "Citação incorreta."
             result = response(second, [full_record(114), draft])
@@ -2197,6 +2215,7 @@ def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagno
         assert [part["paginas"][0]["pagina"] for part in data["partes"]] == [1, 100]
         work, = data["pendencias"]
         assert work["parte"] == 2 and work["paginas_alvo"] == pending
+        assert work["grupos_revisao"] == [pending[start:start + 6] for start in range(0, len(pending), 6)]
         assert "## Página 114\n[P114-L2] Evento A114" in work["markdown_documental"]
         assert "## Página 100\n" not in work["markdown_documental"]
         assert data["partes"][1]["registros"] == [full_record(114)]

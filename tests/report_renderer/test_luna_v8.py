@@ -148,9 +148,10 @@ def test_terra_aplica_esforco_maximo_nas_duas_analises_densas_e_na_consolidacao(
 
 
 @pytest.mark.parametrize("reused,changes,expected_status", [
-    (1, {}, 200), (2, {}, 200), (1, {"provider": "openrouter"}, 409),
+    (1, {}, 200), (2, {}, 200), (3, {}, 200), (1, {"provider": "openrouter"}, 409),
     (1, {"bloco": {}}, 422), (1, {"resposta_rejeitada": {}}, 422),
     (2, {"retomada_primeira_analise": {}}, 409), (2, {"bloco": {}}, 422),
+    (3, {"retomada_segunda_analise": {}}, 409),
 ])
 def test_terra_revalida_respostas_guardadas_antes_da_proxima_chamada(
     monkeypatch, diagnostics_root, reused, changes, expected_status,
@@ -172,14 +173,26 @@ def test_terra_revalida_respostas_guardadas_antes_da_proxima_chamada(
         "orcamento_terra": saved_budget, **(changes if reused == 1 else {}),
     })
     reference = initial
-    if reused == 2:
+    if reused >= 2:
         second_context = dict(prior, attempt_number=2, execution_id="execucao-parte-dois")
         saved_budget = {"microdolares_comprometidos": 8800, "chamadas": 2}
         reference = diagnostics.DiagnosticWriter(payload["markdown_sha256"], second_context)({
             "model": terra_budget.MODEL, "provider": "openai", "prompt_sha256": v.PROMPT_HASH,
             "bloco": frame_for(2), "resposta_rejeitada": response([2]), "metricas_chamadas": [prior_metrics, prior_metrics],
             "orcamento_terra": saved_budget,
-            "retomada_primeira_analise": {"diagnostico": initial, "execucao": prior["execution_id"]}, **changes,
+            "retomada_primeira_analise": {"diagnostico": initial, "execucao": prior["execution_id"]},
+            **(changes if reused == 2 else {}),
+        })
+    second = reference
+    if reused == 3:
+        consolidation = dict(prior, attempt_number=3, execution_id="consolidacao-rejeitada")
+        saved_budget = {"microdolares_comprometidos": 13_200, "chamadas": 3}
+        reference = diagnostics.DiagnosticWriter(payload["markdown_sha256"], consolidation)({
+            "model": terra_budget.MODEL, "provider": "openai", "prompt_sha256": v.PROMPT_HASH,
+            "resposta_rejeitada": {"complementos": [], "sintese": []}, "partes_validadas": [{}, {}],
+            "metricas_chamadas": [prior_metrics] * 3, "orcamento_terra": saved_budget,
+            "retomada_primeira_analise": {"diagnostico": initial, "execucao": prior["execution_id"]},
+            "retomada_segunda_analise": {"diagnostico": second, "execucao": "execucao-parte-dois"}, **changes,
         })
     payload["diagnostic_context"] = dict(prior, attempt_number=reused + 1, execution_id="execucao-retomada")
     with terra_budget.checkpoint_for(prior["submission_id"]) as ledger:
@@ -207,17 +220,19 @@ def test_terra_revalida_respostas_guardadas_antes_da_proxima_chamada(
     result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=payload,
                                                          headers={"X-Internal-Token": "token-sintetico"})
     assert result.status_code == expected_status, result.text
-    assert calls == ([[2], None][reused - 1:] if expected_status == 200 else [])
+    restored = min(reused, 2)
+    assert calls == ([[2], None][restored - 1:] if expected_status == 200 else [])
     with terra_budget.checkpoint_for(prior["submission_id"]) as ledger:
-        assert ledger.load()["chamadas"] == (3 if expected_status == 200 else reused)
+        assert ledger.load()["chamadas"] == reused + len(calls)
     if expected_status == 200:
         assert base64.b64decode(result.json()["report_pdf_base64"]).startswith(b"%PDF-")
         report = result.json()["report_context"]["analysis_checkpoint"]
         assert report["chamadas"] == len(report["metricas_chamadas"]) == 3
-        assert report["metricas_chamadas"][:reused] == [prior_metrics] * reused and report["lotes_reutilizados"] == reused
+        assert report["metricas_chamadas"][:restored] == [prior_metrics] * restored
+        assert report["lotes_reutilizados"] == restored
         assert report["retomada_primeira_analise"] == {"diagnostico": initial, "execucao": prior["execution_id"]}
-        if reused == 2:
-            assert report["retomada_segunda_analise"] == {"diagnostico": reference, "execucao": "execucao-parte-dois"}
+        if restored == 2:
+            assert report["retomada_segunda_analise"] == {"diagnostico": second, "execucao": "execucao-parte-dois"}
 
 
 @pytest.mark.parametrize("committed,limit", [(29_000_000, None), (53_000_000, "53500000"), (31_000_000, None)])

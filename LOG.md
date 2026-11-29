@@ -7559,3 +7559,17 @@ as duas respostas encadeadas, preservando 151 fichas, 2.287 evidências
 e 36 alvos de consolidação. A suíte Python registrou 662 aprovações e
 15 testes ignorados. A execução 177 iniciou diretamente pela terceira
 chamada, reaproveitando as análises reais das execuções 173 e 175.
+
+A consolidação 177 retornou em 13min50s com dois complementos e uma
+síntese. O Terra deixou 27 páginas de 36 pendentes. A validação
+interrompeu a entrega antes do PDF. O controle registrou US$ 44,283130
+comprometidos desde o início, dos quais US$ 20,744523 no ciclo renovado.
+
+A reprodução da consolidação 177 rejeitou a incorporação parcial por
+fichas duplicadas com conteúdo divergente. Para a nova tentativa da
+etapa final, a aplicação recuperou somente as duas análises de origem.
+O transporte da terceira chamada passou a aceitar pares de referências
+numeradas e os expande antes das mesmas verificações. O replay reduziu
+o JSON da resposta 177 em 8.043 bytes e recuperou as representações
+originais após a expansão. A suíte Python registrou 674 aprovações e
+15 testes ignorados. A execução 179 iniciou somente a consolidação.

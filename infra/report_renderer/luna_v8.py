@@ -107,8 +107,9 @@ Inclua deferimentos, cancelamentos e indeferimentos pertinentes.
 Cada unidade do inventário contém ids_eventos como lista de strings com IDs deste recorte.
 Use [] para grupos administrativos sem evento ou unidades que começam fora do recorte.
 Reconcilie o inventário e declare pendências de forma fiel quando não houver contexto suficiente.
-Para os limites de cada bloco de reconciliacao_anexos, o transporte deste recorte
-usa duas referências, inicio e fim, no formato P<página>-L<linha>. O Markdown
+Para os limites de cada bloco de reconciliacao_anexos, use duas referências,
+início e fim, no formato P<página>-L<linha>. Nas análises parciais devolva
+limites como {"inicio":"P3-L7","fim":"P3-L9"}. O Markdown
 exibe o rótulo completo em cada linha textual, por exemplo [P3-L7]. Em limites
 e em trecho_ref, copie P3-L7 exatamente como exibido, sem os colchetes.
 Use rótulos das páginas do próprio bloco, em ordem de início e fim. Inclua em
@@ -117,14 +118,13 @@ Confira no Markdown os rótulos dos dois extremos. Use limites_linhas_por_pagina
 e indice_ocorrencias_literais para localizar as linhas na fonte e selecione
 somente rótulos completos presentes no Markdown enviado.
 Se faltarem evidências numeradas para conferir uma unidade, indique a pendência.
-O sistema recupera o texto original dos limites. Para uma evidência de ficha ou
-do inventário, selecione o trecho
+O sistema recupera o texto original dos limites. Nas análises parciais,
+selecione uma evidência de ficha ou do inventário
 com {"trecho_ref":{"inicio":"P3-L7"}}. Se abranger várias linhas, use também
 "fim" dentro de trecho_ref. O intervalo pode cruzar páginas consecutivas
 enviadas. Escolha extremos da mesma unidade em ordem crescente e somente as
 linhas necessárias para sustentar o campo.
-O sistema recupera a citação literal por página. Use esse formato em todas
-as evidências, inclusive listas e anexos.
+O sistema recupera a citação literal por página, inclusive em listas e anexos.
 Se fichas repetirem um campo integral idêntico, inclusive valor, estado e
 localizadores, declare-o uma vez em campos_compartilhados e use {"$campo":"C1"}
 como o valor inteiro do campo. Use C1, C2 e outros IDs numéricos positivos
@@ -161,6 +161,10 @@ atos pertinentes em seus respectivos registros.
 Evidências longas das partes podem vir como página e trecho_validado_sha256. O
 trecho literal já está guardado e esse localizador não substitui as referências
 numeradas exigidas para as evidências novas do complemento.
+Nos complementos, prefira {"trecho_ref":["P3-L7"]} para uma linha e
+{"trecho_ref":["P3-L7","P3-L9"]} para um intervalo. Use esse formato também
+em listas, anexos e campos compartilhados. Devolva os limites de cada bloco
+como "limites":["P3-L7","P3-L9"], em ordem de início e fim.
 Devolva um complemento com o número da parte, a cobertura apenas dessas
 páginas, as fichas novas ou em revisão e o inventário que substitui os blocos dessas
 páginas. Se houver inventario_preservado, confira a página de fronteira inteira.
@@ -191,12 +195,14 @@ def _array(items):
     return {"type": "array", "items": items}
 
 
-def output_schema():
+def output_schema(*, compact_references=False):
     nonempty = {"type": "string", "minLength": 1}
     integer = {"type": "integer"}
     reference = {"type": "string", "pattern": "^P[1-9][0-9]*-L[1-9][0-9]*$"}
     locator = _object({"inicio": reference, "fim": reference}, ["inicio"])
     locator["additionalProperties"] = False
+    if compact_references:
+        locator = {"anyOf": [{**_array(reference), "minItems": 1, "maxItems": 2}, locator]}
     evidence = _object({"trecho_ref": locator})
     evidence["additionalProperties"] = False
     field = _object({"estado": {"enum": sorted(v.STATES - {"limitacao_conversao", "falha_recuperacao"})},
@@ -224,6 +230,8 @@ def output_schema():
     unit["properties"]["evidencias"] = _array(evidence)
     limits = _object({"inicio": reference, "fim": reference})
     limits["additionalProperties"] = False
+    if compact_references:
+        limits = {"anyOf": [{**_array(reference), "minItems": 2, "maxItems": 2}, limits]}
     inventory = _object({"estado_revisao": {"enum": review_states},
                          "unidades_fonte": _array(unit), "pendencias": _array(nonempty),
                          "paginas": {**_array(integer), "minItems": 1}, "limites": limits})
@@ -1682,10 +1690,26 @@ def _validate_complement_inventory(inventory, preserved, pages, raw_inventory, r
                                                  "Intervalo literal distinto do inventário já conferido.")
 
 
+def _expand_complement_references(supplement):
+    restored = deepcopy(supplement)
+    for item in v._walk(restored):
+        locator = item.get("trecho_ref")
+        if isinstance(locator, list) and len(locator) in (1, 2):
+            item["trecho_ref"] = dict(zip(("inicio", "fim"), locator))
+
+    inventory = restored.get("reconciliacao_anexos")
+    if isinstance(inventory, list):
+        for block in inventory:
+            limits = block.get("limites") if isinstance(block, dict) else None
+            if isinstance(limits, list) and len(limits) == 2:
+                block["limites"] = {"inicio": limits[0], "fim": limits[1]}
+    return restored
+
+
 def _complete_part(part, targets, pages, work, supplement, event_aliases):
     reviewed, records, _, _ = part
     sent = set(work.source["paginas_enviadas"])
-    supplement = _expand_shared_fields(supplement, pages, sent)
+    supplement = _expand_shared_fields(_expand_complement_references(supplement), pages, sent)
     if not isinstance(supplement.get("registros"), list):
         raise v.StructureValidationError("lista_obrigatoria", "/complementos/registros",
                                          supplement.get("registros"), "Lista JSON obrigatória.")
@@ -1793,7 +1817,7 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
         schema = _summary_schema(int(bool(eligible)), SUMMARY_ITEMS if eligible else 0)
         messages = [{"role": "system", "content": SUMMARY_INSTRUCTIONS}]
         if work:
-            supplement = output_schema()
+            supplement = output_schema(compact_references=True)
             supplement["properties"]["parte"] = {"type": "integer", "enum": list(work)}
             supplement["required"].append("parte")
             schema = _summary_schema(0, SUMMARY_ITEMS)

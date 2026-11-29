@@ -53,7 +53,9 @@ Se a segunda faixa tiver usado a primeira guardada, o diagnóstico vincula as
 duas respostas. O renderizador confere protocolo, modelo, fonte, faixas e
 orçamento, revalida todas as respostas e só então envia a etapa seguinte.
 A configuração deixa de ser válida quando outra chamada altera o registro
-de gasto. Retire-a após o uso.
+de gasto. Se uma consolidação falhar com as duas análises recuperadas, o
+diagnóstico da consolidação pode apontar de volta para essas análises e
+autorizar uma nova tentativa da etapa final. Retire a configuração após o uso.
 
 ### OpenRouter
 

@@ -1296,6 +1296,9 @@ Quando as respostas completas de análise estiverem preservadas e vinculadas
 pelos diagnósticos privados, o ensaio Terra pode revalidá-las contra o Markdown
 e retomar pela etapa seguinte. A retomada precisa apontar para o diagnóstico
 do mesmo protocolo e modelo e registrar a origem de cada resposta.
+Depois de uma consolidação rejeitada, uma nova tentativa da etapa final
+pode recuperar essas duas análises pelo encadeamento registrado. A resposta
+final rejeitada não é incorporada ao relatório.
 
 ## Decisão de arquitetura híbrida — 2026-10-27
 

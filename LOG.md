@@ -7500,3 +7500,18 @@ modelo a fechar a revisão na própria resposta. As análises densas
 do ensaio Terra passaram para esforço `max`, mantendo a divisão
 existente. Foram aprovados 640 testes Python no contêiner e a
 execução real 169 retomou o Markdown salvo na versão atualizada.
+
+Na execução 169, o esforço máximo nas duas análises reduziu os alvos
+da consolidação de 67 para 37 e a entrada da terceira chamada de
+458.254 para 354.050 tokens. A terceira resposta repetiu a declaração
+de impedimentos sem complementos, usando 5.146 tokens de saída. A
+execução terminou em 21min43s, com US$ 32,536645 comprometidos desde
+o início e US$ 8,998038 no ciclo renovado.
+
+O contrato enviado para a consolidação deixou de oferecer uma resposta
+global sem complementos. Cada parte afetada devolve a cobertura e o
+inventário conferido. Se houver lacuna, a resposta preserva o progresso
+e identifica as páginas e blocos afetados. A validação continua a
+bloquear o PDF com pendências. O replay conservou os bloqueios legítimos
+das execuções 163, 167 e 169. A suíte Python registrou 641 aprovações
+e 15 testes ignorados, e a execução real 171 retomou o Markdown salvo.

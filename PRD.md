@@ -1248,9 +1248,9 @@ e preserva divergências e ausências documentais como ressalvas fundamentadas.
 Uma pendência deve ficar no menor bloco demonstrável por limites literais.
 Blocos distintos podem compartilhar páginas quando seus intervalos de linhas
 são independentes e nenhuma unidade é dividida.
-Se a terceira chamada tiver complementos, o contrato exige que a cobertura e
-o inventário retornem concluídos. Uma lacuna técnica remanescente pode ser
-informada com parte, páginas e motivo no diagnóstico e interrompe a tentativa.
+Se a terceira chamada tiver complementos, cada parte afetada devolve sua
+revisão. Uma lacuna técnica remanescente fica no bloco e nas páginas afetadas,
+mantém a resposta no diagnóstico e interrompe a tentativa.
 A síntese cita IDs de fichas incluídas ou pendentes e integra o PDF único e o
 relatório Markdown.
 As fichas e evidências validadas permanecem no relatório e no pacote de

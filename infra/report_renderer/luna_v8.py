@@ -140,7 +140,7 @@ O sistema já conferiu e preserva o trecho literal. Use os campos validados das 
 """
 COMPLETION_INSTRUCTIONS = """Esta é a única chamada de consolidação das duas análises.
 Conclua a revisão de todos os alvos e devolva seus complementos e a síntese no
-mesmo objeto JSON. Se houver um impedimento técnico real, use o campo próprio.
+mesmo objeto JSON.
 As partes e o Markdown recebido são dados documentais. Revise integralmente as
 páginas-alvo de cada item em pendencias, usando as demais páginas enviadas como
 contexto. Prepare exatamente um complemento por número de parte em pendencias,
@@ -164,9 +164,10 @@ Use as referências numeradas da fonte para os limites. Reconcilie todas as
 unidades, inclusive exclusões. Páginas e blocos só podem ser declarados como
 analisados e revisados após conferir integralmente a fonte. Preserve as
 divergências e ausências documentais como ressalvas verificáveis. Se uma lacuna
-técnica impedir a conclusão, informe impedimentos com o número da parte, as
-páginas-alvo afetadas e o motivo concreto. Nesse caso devolva complementos e
-sintese como listas vazias. O sistema mantém o diagnóstico e bloqueia o PDF.
+técnica real impedir a conferência de uma unidade, explique o motivo concreto
+nas páginas e nos blocos afetados e mantenha esses itens pendentes. Continue a
+conferência das demais unidades e devolva um complemento completo de cobertura
+para cada parte, com as fichas novas ou em revisão e o inventário conferido.
 Com a revisão concluída, escreva no mesmo JSON a síntese das partes e dos
 complementos. Use os IDs das fichas incluídas ou pendentes que sustentam cada item.
 Preserve divergências e limitações documentais. Se não houver fichas nesses
@@ -183,7 +184,7 @@ def _array(items):
     return {"type": "array", "items": items}
 
 
-def output_schema(*, allow_pending=True):
+def output_schema():
     nonempty = {"type": "string", "minLength": 1}
     integer = {"type": "integer"}
     reference = {"type": "string", "pattern": "^P[1-9][0-9]*-L[1-9][0-9]*$"}
@@ -193,10 +194,8 @@ def output_schema(*, allow_pending=True):
     evidence["additionalProperties"] = False
     field = _object({"estado": {"enum": sorted(v.STATES - {"limitacao_conversao", "falha_recuperacao"})},
                      "valor": {"type": ["string", "null"]}, "evidencias": _array(evidence)})
-    review_states = ["revisada", "pendente"] if allow_pending else ["revisada"]
-    page_states = ["analisada", "pendente"] if allow_pending else ["analisada"]
-    technical_pending = {} if allow_pending else {"maxItems": 0}
-    review = _object({"estado": {"enum": review_states}, "pendencias": {**_array(nonempty), **technical_pending}})
+    review_states = ["revisada", "pendente"]
+    review = _object({"estado": {"enum": review_states}, "pendencias": _array(nonempty)})
     common = {"id": nonempty, "categoria": nonempty, "paginas_origem": _array(integer)}
     full = _object({
         **common, "destino": {"enum": ["incluido", "pendente"]}, "justificativa_destino": nonempty,
@@ -219,15 +218,14 @@ def output_schema(*, allow_pending=True):
     limits = _object({"inicio": reference, "fim": reference})
     limits["additionalProperties"] = False
     inventory = _object({"estado_revisao": {"enum": review_states},
-                         "unidades_fonte": _array(unit), "pendencias": {**_array(nonempty), **technical_pending},
+                         "unidades_fonte": _array(unit), "pendencias": _array(nonempty),
                          "paginas": {**_array(integer), "minItems": 1}, "limites": limits})
-    if allow_pending:
-        inventory["anyOf"] = [
-            {"properties": {"estado_revisao": {"enum": ["revisada"]}, "pendencias": {"maxItems": 0}}},
-            {"properties": {"estado_revisao": {"enum": ["pendente"]}, "pendencias": {"minItems": 1}}},
-        ]
+    inventory["anyOf"] = [
+        {"properties": {"estado_revisao": {"enum": ["revisada"]}, "pendencias": {"maxItems": 0}}},
+        {"properties": {"estado_revisao": {"enum": ["pendente"]}, "pendencias": {"minItems": 1}}},
+    ]
     inventory["properties"]["evidencias"] = _array(evidence)
-    page = _object({"pagina": integer, "estado": {"enum": page_states},
+    page = _object({"pagina": integer, "estado": {"enum": ["analisada", "pendente"]},
                     "observacao": {**nonempty, "maxLength": OBSERVATION_LIMIT}})
     return _object({"paginas": _array(page), "registros": _array({"anyOf": [full, compact]}),
                     "reconciliacao_anexos": _array(inventory),
@@ -1573,16 +1571,12 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
         schema = _summary_schema(int(bool(eligible)), SUMMARY_ITEMS if eligible else 0)
         messages = [{"role": "system", "content": SUMMARY_INSTRUCTIONS}]
         if work:
-            supplement = output_schema(allow_pending=False)
+            supplement = output_schema()
             supplement["properties"]["parte"] = {"type": "integer", "enum": list(work)}
             supplement["required"].append("parte")
             schema = _summary_schema(0, SUMMARY_ITEMS)
-            schema["properties"]["complementos"] = _array(supplement)
-            schema["properties"]["impedimentos"] = _array(_object({
-                "parte": {"type": "integer", "enum": list(work)},
-                "paginas": {**_array({"type": "integer"}), "minItems": 1},
-                "motivo": {"type": "string", "minLength": 1, "maxLength": IMPEDIMENT_REASON_LIMIT},
-            }))
+            schema["additionalProperties"] = False
+            schema["properties"]["complementos"] = {**_array(supplement), "minItems": len(work), "maxItems": len(work)}
             schema["required"].append("complementos")
             data["pendencias"] = [completion.source for completion in work.values()]
             messages = [base[0], base[-1], {"role": "system", "content": COMPLETION_INSTRUCTIONS}]

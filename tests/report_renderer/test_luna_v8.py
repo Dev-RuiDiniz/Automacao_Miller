@@ -1926,6 +1926,7 @@ def test_luna_consolida_pedido_de_pagina_de_contexto_ja_enviada(monkeypatch, pen
 @pytest.mark.parametrize(("case", "reason"), [
     ("revisao_integral", None),
     ("referencia_de_outro_complemento", "referencia_campo_invalida"),
+    ("complementos_vazios", "complementos_invalidos"),
     ("pagina_pendente", "cobertura_pagina_invalida"),
     ("impedimento_tecnico", "consolidacao_pendente"),
     ("impedimento_motivo_detalhado", "consolidacao_pendente"),
@@ -1933,7 +1934,7 @@ def test_luna_consolida_pedido_de_pagina_de_contexto_ja_enviada(monkeypatch, pen
     ("impedimento_fora_da_parte", "impedimentos_invalidos"),
     ("impedimento_com_sintese", "impedimentos_invalidos"),
 ])
-def test_luna_consolidacao_exige_fechamento_ou_impedimento_e_isola_complementos(monkeypatch, diagnostics_root, case, reason):
+def test_luna_consolidacao_exige_fechamento_e_isola_complementos(monkeypatch, diagnostics_root, case, reason):
     calls = []
     expanded = []
 
@@ -1945,16 +1946,18 @@ def test_luna_consolidacao_exige_fechamento_ou_impedimento_e_isola_complementos(
             assert schema["properties"]["paginas"]["items"]["properties"]["estado"]["enum"] == ["analisada", "pendente"]
             return {"contexto_necessario": targets}
         props = schema["properties"]
-        supplement = props["complementos"]["items"]["properties"]
+        assert set(props) == {"sintese", "complementos"} and schema["additionalProperties"] is False
+        complements_schema = props["complementos"]
+        assert complements_schema["minItems"] == complements_schema["maxItems"] == len(data["pendencias"])
+        supplement = complements_schema["items"]["properties"]
         page_schema = supplement["paginas"]["items"]["properties"]
-        assert page_schema["estado"]["enum"] == ["analisada"]
+        assert page_schema["estado"]["enum"] == ["analisada", "pendente"]
         assert page_schema["observacao"]["maxLength"] == luna.OBSERVATION_LIMIT
         inventory = supplement["reconciliacao_anexos"]["items"]["properties"]
         review = supplement["registros"]["items"]["anyOf"][0]["properties"]["conferencia_integridade"]["properties"]
-        assert inventory["estado_revisao"]["enum"] == review["estado"]["enum"] == ["revisada"]
-        assert inventory["pendencias"]["maxItems"] == review["pendencias"]["maxItems"] == 0
-        assert props["impedimentos"]["items"]["required"] == ["parte", "paginas", "motivo"]
-        assert props["impedimentos"]["items"]["properties"]["motivo"]["maxLength"] == luna.IMPEDIMENT_REASON_LIMIT
+        assert inventory["estado_revisao"]["enum"] == review["estado"]["enum"] == ["revisada", "pendente"]
+        if case == "complementos_vazios":
+            return {"complementos": [], "sintese": []}
         if case.startswith("impedimento_"):
             page = 3 if case == "impedimento_fora_da_parte" else 1
             summary = [{"texto": "Síntese parcial indevida."}] if case == "impedimento_com_sintese" else []
@@ -1992,7 +1995,10 @@ def test_luna_consolidacao_exige_fechamento_ou_impedimento_e_isola_complementos(
         assert result.status_code == 422, result.text
         assert "report_pdf_base64" not in result.json()
         path, = diagnostics_root.rglob("ANV8D-*.json")
-        assert json.loads(path.read_text())["falha"]["motivo"] == reason
+        diagnostic = json.loads(path.read_text())
+        assert diagnostic["falha"]["motivo"] == reason
+        if case == "pagina_pendente":
+            assert len(diagnostic["resposta_rejeitada"]["complementos"]) == 2
 
 
 @pytest.mark.parametrize("requested", [[8], [99], [True], ["5"]])

@@ -7416,3 +7416,15 @@ valor integral, sem referências encadeadas. O replay da segunda faixa
 de 159 validou 28 fichas, 34 blocos e 449 evidências. A suíte Python no
 contêiner registrou 621 aprovações e 15 testes ignorados. A execução
 real 161 retomou o Markdown salvo no renderizador atualizado.
+
+A execução 161 recebeu a primeira resposta completa em 6min12s. A
+validação encontrou seis entradas textuais sem uso no dicionário de
+campos compartilhados e interrompeu antes da segunda faixa. O total
+comprometido ficou em US$ 12,916302 após contabilizar a resposta.
+
+O filtro das análises iniciais passou a incluir metadados escalares
+sem uso, fora da numeração canônica e sem referências internas. O
+replay da resposta 161 descartou seis entradas e preservou 42 fichas,
+30 blocos e 508 evidências. A suíte Python no contêiner registrou 624
+aprovações e 15 testes ignorados. O renderizador atualizado retomou o
+Markdown salvo pela execução real 163.

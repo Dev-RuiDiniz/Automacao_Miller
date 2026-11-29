@@ -1239,7 +1239,7 @@ def _ignore_unused_shared_metadata(result):
         return result, 0
     candidates = {key for key, value in pool.items()
                   if isinstance(key, str) and key != "C0" and not re.fullmatch(SHARED_FIELD_ID_PATTERN, key)
-                  and isinstance(value, (dict, list)) and not any(transport.FIELD_REF in item for item in v._walk(value))}
+                  and not any(transport.FIELD_REF in item for item in v._walk(value))}
     if not candidates:
         return result, 0
     used = {ref for item in v._walk(result) if isinstance((ref := item.get(transport.FIELD_REF)), str)}

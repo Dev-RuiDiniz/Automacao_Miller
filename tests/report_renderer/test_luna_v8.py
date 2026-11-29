@@ -402,12 +402,15 @@ def test_luna_recupera_metadado_de_parte_so_quando_complemento_e_inequivoco(
 
 @pytest.mark.parametrize("case", ["valido", "campo_desconhecido", "campo_encadeado", "campo_com_sobrescrita",
                                  "campo_proibido", "expansao_excessiva", "entre_partes", "metadado_sem_uso",
-                                 "metadado_usado", "metadado_encadeado", "metadado_escalar", "metadado_complemento"])
+                                 "metadado_usado", "metadado_encadeado", "metadado_escalar", "metadado_complemento",
+                                 "metadado_escalar_usado", "campo_canonico_escalar", "metadado_escalar_complemento"])
 def test_luna_expande_campos_iguais_da_propria_resposta_sem_perder_fatos(monkeypatch, diagnostics_root, case):
     calls = []
     approved = []
     extra_key = "nota_da_resposta"
     extra_value = {"observacao": "Texto sintético fora das fichas."}
+    scalar_metadata = {extra_key: "Texto sintético fora das fichas.", "Limite": "Estado da faixa.",
+                       "Observacao": None, "Resultado": False, "Contagem": 2}
 
     def compact(targets):
         page = targets[0]
@@ -436,6 +439,8 @@ def test_luna_expande_campos_iguais_da_propria_resposta_sem_perder_fatos(monkeyp
                 supplement.pop("campos_compartilhados")
             if case == "metadado_complemento":
                 supplement["campos_compartilhados"][extra_key] = extra_value
+            if case == "metadado_escalar_complemento":
+                supplement["campos_compartilhados"].update(scalar_metadata)
             return {"complementos": [dict(supplement, parte=2)],
                     "sintese": [{"texto": "Duas unidades conferidas.", "ids_eventos": [r["id"] for r in approved]}]}
 
@@ -457,7 +462,12 @@ def test_luna_expande_campos_iguais_da_propria_resposta_sem_perder_fatos(monkeyp
         if case == "metadado_encadeado":
             result["campos_compartilhados"][extra_key] = {"outro": {"$campo": "C1"}}
         if case == "metadado_escalar":
-            result["campos_compartilhados"][extra_key] = True
+            result["campos_compartilhados"].update(scalar_metadata)
+        if case == "metadado_escalar_usado":
+            result["campos_compartilhados"]["Limite"] = scalar_metadata["Limite"]
+            result["registros"][0]["ato"] = {"$campo": "Limite"}
+        if case == "campo_canonico_escalar":
+            result["campos_compartilhados"]["C3"] = scalar_metadata[extra_key]
         return result
 
     if case == "expansao_excessiva":
@@ -465,25 +475,29 @@ def test_luna_expande_campos_iguais_da_propria_resposta_sem_perder_fatos(monkeyp
     monkeypatch.setattr(luna, "_request", request)
     result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
                                       headers={"X-Internal-Token": "token-sintetico"})
-    three_calls = {"valido", "entre_partes", "metadado_sem_uso", "metadado_complemento"}
+    successful_cases = {"valido", "metadado_sem_uso", "metadado_escalar"}
+    three_calls = successful_cases | {"entre_partes", "metadado_complemento", "metadado_escalar_complemento"}
     assert calls == ([[1, 2], [3, 4], None] if case in three_calls else [[1, 2]])
-    if case in {"valido", "metadado_sem_uso"}:
+    if case in successful_cases:
         assert result.status_code == 200, result.text
         with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
             assert [json.loads(line) for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()] == approved
             assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
-        if case == "metadado_sem_uso":
+        if case in {"metadado_sem_uso", "metadado_escalar"}:
             path, = diagnostics_root.rglob("ANV8D-*.json")
             raw = path.read_text()
             assert extra_key not in raw and extra_value["observacao"] not in raw
+            assert all(key not in raw for key in scalar_metadata)
             diagnostic = json.loads(raw)
-            assert diagnostic["campos_compartilhados_ignorados"] == {"motivo": "id_nao_canonico_sem_uso", "quantidade": 1}
+            ignored = len(scalar_metadata) if case == "metadado_escalar" else 1
+            assert diagnostic["campos_compartilhados_ignorados"] == {"motivo": "id_nao_canonico_sem_uso", "quantidade": ignored}
             assert "resposta_rejeitada" not in diagnostic
     else:
         assert result.status_code == 422
         assert "report_pdf_base64" not in result.json()
         path, = diagnostics_root.rglob("ANV8D-*.json")
-        invalid_pool = {"campo_encadeado", "metadado_usado", "metadado_encadeado", "metadado_escalar", "metadado_complemento"}
+        invalid_pool = {"campo_encadeado", "metadado_usado", "metadado_encadeado", "metadado_complemento",
+                        "metadado_escalar_usado", "campo_canonico_escalar", "metadado_escalar_complemento"}
         expected = "campo_compartilhado_invalido" if case in invalid_pool else "referencia_campo_invalida"
         if case == "expansao_excessiva":
             expected = "expansao_excessiva"

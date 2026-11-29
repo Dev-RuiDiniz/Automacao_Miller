@@ -108,7 +108,7 @@ def test_luna_informa_limites_textuais_das_paginas_enviadas_preservando_rotulos(
 
 
 @pytest.mark.parametrize(("provider", "large", "completion", "effort", "limit"), [
-    ("openai", True, False, "max", 128000),
+    ("openai", True, False, "xhigh", 128000),
     ("openai", True, True, "max", 128000),
     ("openai", False, True, "max", 128000),
     ("openai", False, False, "medium", 48000),
@@ -128,7 +128,7 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
             assert outbound.get_header("Accept") == "text/event-stream"
             assert payload == {
                 "model": model, "input": messages, "stream": True,
-                "reasoning": {"effort": "max"}, "store": False, "background": False,
+                "reasoning": {"effort": effort}, "store": False, "background": False,
                 "max_output_tokens": limit,
                 "text": {"format": {"type": "json_schema", "name": "miller_anvisa_v8",
                                      "strict": False, "schema": schema}},
@@ -401,7 +401,7 @@ def test_luna_separa_metricas_do_terminal_truncado_da_primeira_analise(monkeypat
 
     def open_request(outbound, *, timeout):
         payload = json.loads(outbound.data)
-        calls.append((outbound.full_url, payload["max_output_tokens"]))
+        calls.append((outbound.full_url, payload["max_output_tokens"], payload["reasoning"]["effort"]))
         return _mock_responses(
             [{"type": "output_text", "text": json.dumps({"parcial": private_text})}],
             model="modelo-sintetico-diferente" if case == "modelo_incorreto" else luna.OPENAI_MODEL,
@@ -414,7 +414,7 @@ def test_luna_separa_metricas_do_terminal_truncado_da_primeira_analise(monkeypat
     )
     assert result.status_code == 502
     assert "report_pdf_base64" not in result.json()
-    assert calls == [(luna.OPENAI_RESPONSES_URL, 128000)]
+    assert calls == [(luna.OPENAI_RESPONSES_URL, 128000, "xhigh")]
     path, = diagnostics_root.rglob("ANV8D-*.json")
     raw = path.read_text()
     assert private_text not in raw and private_text not in result.text
@@ -442,7 +442,8 @@ def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
         key = "input" if responses else "messages"
         data = json.loads(payload[key][-1]["content"])
         pages = data.get("paginas_alvo")
-        calls.append((pages, timeout, outbound.full_url))
+        effort = payload["reasoning"]["effort"] if responses else payload["reasoning_effort"]
+        calls.append((pages, timeout, outbound.full_url, effort))
         now = next(elapsed)
         if pages == [1]:
             result = response(pages)
@@ -464,8 +465,9 @@ def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
         "/v1/analyze-anvisa-v8", json=_payload(text), headers={"X-Internal-Token": "token-sintetico"},
     )
     assert result.status_code == 200, result.text
-    assert calls == [([1], 700, luna.OPENAI_RESPONSES_URL), ([2], 500, luna.OPENAI_RESPONSES_URL),
-                     (None, 200, luna.OPENAI_RESPONSES_URL)]
+    assert calls == [([1], 700, luna.OPENAI_RESPONSES_URL, "xhigh"),
+                     ([2], 500, luna.OPENAI_RESPONSES_URL, "xhigh"),
+                     (None, 200, luna.OPENAI_RESPONSES_URL, "max")]
     assert result.json()["report_context"]["analysis_checkpoint"]["chamadas"] == 3
 
 

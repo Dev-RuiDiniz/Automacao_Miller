@@ -1238,7 +1238,8 @@ Na API direta da OpenAI, as análises densas e a consolidação com pendências
 dispõem de esforço e limite de saída maiores. As métricas disponíveis
 ficam registradas na cobertura ou no diagnóstico privado.
 As análises diretas densas e a consolidação com pendências usam a
-Responses API para aplicar o esforço máximo no mesmo modelo. A
+Responses API com o mesmo modelo. As análises densas usam esforço
+`xhigh` e a consolidação com pendências usa `max`. A
 requisição fica aberta até o evento de conclusão, chega em streaming
 e mantém a persistência da resposta desativada. Somente o resultado
 integral do evento final segue para validação.

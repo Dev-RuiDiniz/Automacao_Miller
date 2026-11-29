@@ -7213,3 +7213,19 @@ Os 135 testes de Luna e balanceamento e a suíte completa com 560
 aprovações passaram. A nova imagem confirmou o orçamento em teste
 fictício no serviço local. A execução real 139 foi iniciada pelo
 Markdown salvo.
+
+Na execução 139, a primeira chamada consumiu todos os 128.000 tokens
+de saída, dos quais 69.847 foram de raciocínio. A API marcou a
+resposta como incompleta e o renderizador registrou zero respostas
+válidas. A tentativa encerrou após 13min05s antes do PDF.
+
+As análises densas continuam na Responses API em streaming, com teto
+de 128.000 tokens, e passaram a usar esforço `xhigh` para reservar
+capacidade para fichas e inventário. A consolidação com pendências
+mantém `max`.
+
+Os 135 testes de Luna e balanceamento e a suíte completa com 560
+aprovações passaram. Um teste fictício inicial na nova imagem falhou
+no transporte. A consulta de metadados confirmou o acesso e a repetição
+somente do teste fictício concluiu em streaming. Em seguida iniciou-se
+a execução real 141 pelo Markdown salvo.

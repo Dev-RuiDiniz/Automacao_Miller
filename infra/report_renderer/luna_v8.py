@@ -356,11 +356,14 @@ def _request(messages, key, remaining, *, provider, schema):
     model = OPENAI_MODEL if direct else MODEL
     provider_name = "OpenAI" if direct else "OpenRouter"
     properties = schema["properties"]
+    has_complements = "complementos" in properties
     dense_analysis = ("registros" in properties
                       and len(messages[-1]["content"].encode()) >= DENSE_REQUEST_BYTES)
-    responses_api = direct and ("complementos" in properties or dense_analysis)
+    responses_api = direct and (has_complements or dense_analysis)
     stream_deadline = time.monotonic() + remaining if responses_api and remaining is not None else None
-    effort = "max" if responses_api else "medium"
+    effort = "medium"
+    if responses_api:
+        effort = "max" if has_complements else "xhigh"
     limit = DENSE_OPENAI_TIMEOUT if responses_api else REQUEST_TIMEOUT
     timeout = limit if remaining is None else min(remaining, limit)
     output_limit = 128_000 if responses_api else 48_000

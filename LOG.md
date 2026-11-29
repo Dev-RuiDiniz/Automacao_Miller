@@ -7158,3 +7158,28 @@ O renderizador mantém as duas análises sequenciais e o limite de 96.000
 tokens na terceira chamada. Os 107 testes de Luna e balanceamento e a
 suíte completa com 532 aprovações passaram. O teste fictício pela nova
 imagem confirmou a resposta real da API antes da execução 133.
+
+Na execução 133, a primeira análise devolveu 34 fichas, nove blocos e
+12 páginas pendentes. A validação falhou em um limite numérico sem
+texto na fonte e a consolidação não chegou a ser chamada. As análises
+diretas densas também passaram a usar a rota Responses com esforço
+`max`, antecipando o reforço de revisão para as duas primeiras chamadas.
+
+No replay de 133, o limite textual já constava nas evidências do bloco
+pendente e da última unidade. Entre essa linha e o localizador
+rejeitado havia somente formatação. Após reproduzir a resolução,
+dois vínculos de outro bloco ficaram sem ficha, pois as páginas das
+citações divergiam das origens declaradas. O replay confirmou que as
+duas fichas existiam na resposta bruta, seus vínculos eram únicos e
+as citações estavam contidas na unidade inventariada.
+
+A resposta 133 passou pela validação inicial após as duas correções,
+com 31 fichas, nove blocos e 347 evidências. A fronteira já comprovada
+foi mantida em um bloco pendente. O outro bloco voltou à revisão
+com os dois IDs reservados, e o planejador separou 13 páginas para
+a terceira chamada.
+
+Os 122 testes de Luna e balanceamento e a suíte com 547 aprovações
+passaram. A nova imagem confirmou em teste fictício a primeira
+análise pela Responses API e ficou saudável. A execução real 135
+começou pelo Markdown salvo.

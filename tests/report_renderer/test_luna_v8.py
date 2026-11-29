@@ -99,7 +99,7 @@ def test_luna_informa_limites_textuais_das_paginas_enviadas_preservando_rotulos(
 
 
 @pytest.mark.parametrize(("provider", "large", "completion", "effort", "limit"), [
-    ("openai", True, False, "xhigh", 96000),
+    ("openai", True, False, "max", 96000),
     ("openai", True, True, "max", 96000),
     ("openai", False, True, "max", 96000),
     ("openai", False, False, "medium", 48000),
@@ -114,7 +114,7 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
         payload = json.loads(outbound.data)
         calls.append(outbound.full_url)
         assert timeout == 20
-        if provider == "openai" and completion:
+        if provider == "openai" and (large or completion):
             assert outbound.full_url == "https://api.openai.com/v1/responses"
             assert payload == {
                 "model": model, "input": messages, "stream": False,
@@ -328,10 +328,7 @@ def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
             assert "reconciliacao_anexos" in supplement["required"]
             assert supplement["properties"]["parte"]["enum"] == [2]
             result = {"sintese": [], "complementos": [dict(response([2]), parte=2)]}
-            return _mock_responses([{"type": "output_text", "text": json.dumps(result)}])
-        return io.BytesIO(json.dumps({"model": luna.OPENAI_MODEL, "choices": [{
-            "finish_reason": "stop", "message": {"content": json.dumps(result)},
-        }]}).encode())
+        return _mock_responses([{"type": "output_text", "text": json.dumps(result)}])
 
     monkeypatch.setattr(luna, "time", SimpleNamespace(monotonic=lambda: now))
     monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
@@ -340,8 +337,8 @@ def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
         "/v1/analyze-anvisa-v8", json=_payload(text), headers={"X-Internal-Token": "token-sintetico"},
     )
     assert result.status_code == 200, result.text
-    assert calls == [([1], 600, luna.OPENAI_URL), ([2], 500, luna.OPENAI_URL),
-                     (None, 200, "https://api.openai.com/v1/responses")]
+    assert calls == [([1], 600, luna.OPENAI_RESPONSES_URL), ([2], 500, luna.OPENAI_RESPONSES_URL),
+                     (None, 200, luna.OPENAI_RESPONSES_URL)]
     assert result.json()["report_context"]["analysis_checkpoint"]["chamadas"] == 3
 
 
@@ -533,6 +530,81 @@ def test_luna_rejeita_limites_sem_referencia_valida(monkeypatch, diagnostics_roo
     diagnostic = json.loads(path.read_text())
     assert diagnostic["falha"]["motivo"] == reason
     assert diagnostic["resposta_rejeitada"]["reconciliacao_anexos"][0]["limites"] == limits
+
+
+@pytest.mark.parametrize("case", ["corroborado", "bloco_revisado", "fora_da_pagina", "pagina_analisada",
+                                 "ambiguidade", "texto_intermediario", "sem_unidade_confirmando", "complemento",
+                                 "unidade_divergente"])
+def test_luna_recupera_limite_textual_corroborado_de_bloco_pendente(monkeypatch, diagnostics_root, case):
+    calls = []
+    text = source(8).replace("Evento C3\n", "Evento C3\n---\n\n")
+    if case == "unidade_divergente":
+        text = text.replace("---\n\n", "---\n\nEvento posterior\n")
+
+    def draft():
+        limit = "P3-L3" if case == "texto_intermediario" else "P3-L4"
+        unit_end = "P3-L3" if case == "sem_unidade_confirmando" else limit
+        block = response([2, 3])["reconciliacao_anexos"][0]
+        block.update(estado_revisao="pendente", pendencias=["Conferir a unidade."],
+                     evidencias=[{"trecho_ref": {"inicio": "P2-L2", "fim": limit}}],
+                     unidades_fonte=[{"ids_eventos": [], "evidencias": [
+                         {"trecho_ref": {"inicio": "P3-L2", "fim": unit_end}},
+                     ]}])
+        block["limites"]["fim"] = "P3-L5"
+        if case in {"bloco_revisado", "fora_da_pagina"}:
+            block.update(estado_revisao="revisada", pendencias=[])
+        if case == "fora_da_pagina":
+            block["limites"]["fim"] = "P3-L99"
+        if case == "ambiguidade":
+            block["evidencias"].append({"trecho_ref": {"inicio": "P2-L2", "fim": "P3-L3"}})
+        if case == "unidade_divergente":
+            block["unidades_fonte"].append({"ids_eventos": [], "evidencias": [{"trecho_ref": {"inicio": "P3-L7"}}]})
+        return block
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == [5, 6, 7, 8]:
+            return response(targets)
+        if targets is None:
+            pending, = data["pendencias"]
+            assert pending["paginas_alvo"] == [2, 3]
+            preserved_draft, = data["partes"][0]["reconciliacao_anexos"]
+            assert preserved_draft["estado_revisao"] == "pendente"
+            assert preserved_draft["limites"]["fim"] == {"pagina": 3, "trecho_literal": "Evento C3"}
+            supplement = response([2, 3])
+            if case == "complemento":
+                supplement["reconciliacao_anexos"] = [draft()]
+            return {"sintese": [], "complementos": [dict(supplement, parte=1)]}
+
+        block = draft()
+        if case == "complemento":
+            block["limites"]["fim"] = "P3-L4"
+        result = response(targets)
+        result["reconciliacao_anexos"] = [block]
+        for row in result["paginas"]:
+            if row["pagina"] == 2 or (row["pagina"] == 3 and case not in {"pagina_analisada", "fora_da_pagina"}):
+                row["estado"] = "pendente"
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(text),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    if case in {"corroborado", "complemento"}:
+        assert calls == [[1, 2, 3, 4], [5, 6, 7, 8], None]
+    else:
+        assert calls == [[1, 2, 3, 4]]
+    if case == "corroborado":
+        assert result.status_code == 200, result.text
+        assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+    else:
+        assert result.status_code == 422
+        assert "report_pdf_base64" not in result.json()
+        diagnostic, = diagnostics_root.rglob("ANV8D-*.json")
+        failure = json.loads(diagnostic.read_text())["falha"]
+        assert failure["motivo"] == "referencia_limite_invalida"
+        assert failure["campo"] == "/reconciliacao_anexos/0/limites/fim"
 
 
 @pytest.mark.parametrize(("case", "fatal"), [
@@ -814,6 +886,77 @@ def test_luna_reabre_rascunho_pendente_sem_promover_pagina_do_id(monkeypatch, di
         assert "report_pdf_base64" not in result.json()
         path, = diagnostics_root.rglob("ANV8D-*.json")
         assert json.loads(path.read_text())["falha"]["motivo"] == "pagina_id_ausente_origem"
+
+
+@pytest.mark.parametrize("case", ["reabre", "ficha_ausente", "fora_da_unidade", "vinculo_duplicado",
+                                 "outra_ficha_ausente", "erro_no_complemento"])
+def test_luna_reabre_inventario_revisado_apos_descarte_comprovado(monkeypatch, diagnostics_root, case):
+    calls = []
+    draft = full_record(3)
+    draft["evidencias"] = [{"trecho_ref": {"inicio": "P3-L2"}}]
+    for field in v.FIELDS:
+        draft[field]["evidencias"] = draft["evidencias"]
+    draft["ato"]["evidencias"] = [
+        {"trecho_ref": {"inicio": "P2-L4" if case == "fora_da_unidade" else "P2-L2"}},
+        {"trecho_ref": {"inicio": "P3-L2"}},
+    ]
+    ready = full_record(3, "B")
+    ids = [draft["id"], ready["id"]]
+    if case == "outra_ficha_ausente":
+        ids.append("ANV8-P3-C")
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == [5, 6, 7, 8]:
+            return response(targets)
+        if targets is None:
+            work, = data["pendencias"]
+            assert work["paginas_alvo"] == [2, 3]
+            first = data["partes"][0]
+            assert first["registros"] == [ready]
+            reopened, = first["reconciliacao_anexos"]
+            assert reopened["estado_revisao"] == "pendente"
+            assert reopened["unidades_fonte"][0]["ids_eventos"] == ids
+            addition = draft if case == "erro_no_complemento" else full_record(3)
+            supplement = response([2, 3], [addition, ready])
+            supplement["registros"] = [addition]
+            return {"complementos": [dict(supplement, parte=1)],
+                    "sintese": [{"texto": "Fichas da unidade conferidas.", "ids_eventos": ids}]}
+
+        records = [ready] if case == "ficha_ausente" else [draft, ready]
+        result = response(targets, records)
+        result["paginas"][2]["estado"] = "pendente"
+        block = response([2, 3])["reconciliacao_anexos"][0]
+        block["unidades_fonte"] = [{"ids_eventos": ids, "paginas_origem": [2, 3], "evidencias": [
+            {"trecho_ref": {"inicio": "P2-L2", "fim": "P2-L3"}},
+            {"trecho_ref": {"inicio": "P3-L2", "fim": "P3-L4"}},
+        ]}]
+        if case == "vinculo_duplicado":
+            block["unidades_fonte"].append({"ids_eventos": [draft["id"]]})
+        result["reconciliacao_anexos"] = [block]
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(8)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    if case in {"reabre", "erro_no_complemento"}:
+        assert calls == [[1, 2, 3, 4], [5, 6, 7, 8], None]
+    else:
+        assert calls == [[1, 2, 3, 4]]
+    if case == "reabre":
+        assert result.status_code == 200, result.text
+        with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+            checked = [json.loads(line)["id"] for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()]
+            assert set(checked) == set(ids)
+            assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
+    else:
+        assert result.status_code == 422
+        assert "report_pdf_base64" not in result.json()
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        reason = "pagina_fora_do_registro" if case == "erro_no_complemento" else "ids_inventario_divergentes"
+        assert json.loads(path.read_text())["falha"]["motivo"] == reason
 
 
 def test_luna_resolve_pagina_e_citacao_por_referencia_na_ficha_e_no_inventario(monkeypatch):

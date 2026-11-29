@@ -1164,6 +1164,10 @@ quando todo seu escopo pertence a
 páginas já declaradas pendentes e há evidência numerada independente que
 comprova o escopo. O diagnóstico identifica o descarte. A terceira
 chamada deve conferir novamente essas páginas na fonte.
+Em um bloco inicial pendente, um separador sem texto pode ter como
+limite a linha textual anterior se o bloco e a unidade comprovarem o
+mesmo trecho e a fonte confirmar que entre eles só havia formatação.
+O bloco continua pendente.
 
 Uma evidência pode atravessar linhas vazias quando o intervalo ainda contém
 texto documental. Se a lista de páginas de um bloco for omitida, o
@@ -1218,6 +1222,10 @@ o rascunho também pode seguir para revisão. Isso exige que a página do ID
 e as origens já estejam pendentes e que evidências numeradas e um vínculo
 único no inventário comprovem as origens. O renderizador não atribui
 uma página inicial ao rascunho.
+Um bloco inicial marcado como revisado volta a ficar pendente quando
+seus vínculos ficaram incompletos pelo descarte de fichas de páginas
+pendentes e cada vínculo e trecho podem ser comprovados em uma única unidade.
+Os IDs seguem reservados para a conferência na terceira chamada.
 
 A cobertura integral e os complementos passam pela validação antes da geração
 do PDF. Lacunas técnicas remanescentes interrompem a tentativa. A síntese
@@ -1229,9 +1237,9 @@ interpretação permanece sujeita à conferência humana.
 Na API direta da OpenAI, as análises densas e a consolidação com pendências
 dispõem de esforço e limite de saída maiores. As métricas disponíveis
 ficam registradas na cobertura ou no diagnóstico privado.
-A consolidação direta com pendências usa a Responses API para aplicar
-o esforço máximo no mesmo modelo. A requisição é síncrona, com
-persistência da resposta desativada.
+As análises diretas densas e a consolidação com pendências usam a
+Responses API para aplicar o esforço máximo no mesmo modelo. A
+requisição é síncrona, com persistência da resposta desativada.
 As chamadas diretas mais pesadas podem esperar até 600 segundos cada,
 limitadas ao tempo restante do prazo total configurado. Se houver falha
 de transporte, o diagnóstico privado registra a fase e a categoria da

@@ -271,17 +271,13 @@ def _request(messages, key, remaining, *, provider, schema):
     model = OPENAI_MODEL if direct else MODEL
     provider_name = "OpenAI" if direct else "OpenRouter"
     properties = schema["properties"]
-    responses_api = direct and "complementos" in properties
     dense_analysis = ("registros" in properties
                       and len(messages[-1]["content"].encode()) >= DENSE_REQUEST_BYTES)
-    effort = "medium"
-    if responses_api:
-        effort = "max"
-    elif direct and dense_analysis:
-        effort = "xhigh"
-    limit = DENSE_OPENAI_TIMEOUT if direct and effort != "medium" else REQUEST_TIMEOUT
+    responses_api = direct and ("complementos" in properties or dense_analysis)
+    effort = "max" if responses_api else "medium"
+    limit = DENSE_OPENAI_TIMEOUT if responses_api else REQUEST_TIMEOUT
     timeout = limit if remaining is None else min(remaining, limit)
-    output_limit = 48000 if effort == "medium" else 96000
+    output_limit = 96000 if responses_api else 48000
     schema_format = {"name": "miller_anvisa_v8", "strict": False, "schema": schema}
     payload = {"model": model, "stream": False}
     if responses_api:
@@ -474,10 +470,51 @@ def _shared_boundary_page(edge, page, start, end, neighboring_intervals):
     return shared
 
 
+def _corroborated_pending_limit(block, edge, old, references, pending):
+    pages = block.get("paginas")
+    if (block.get("estado_revisao") != "pendente" or not isinstance(pages, list) or not pages
+            or any(type(page) is not int or page not in pending for page in pages)
+            or pages != list(range(pages[0], pages[-1] + 1))):
+        return None
+    first = edge == "inicio"
+    opposite_ref = block["limites"]["fim" if first else "inicio"]
+    opposite = references.get(opposite_ref) if isinstance(opposite_ref, str) else None
+    if (opposite is None or not any(c.isalnum() for c in opposite[2])
+            or old[0] != pages[0 if first else -1] or opposite[0] != pages[-1 if first else 0]):
+        return None
+    evidence = _numbered_intervals(block.get("evidencias"), references)
+    if first:
+        candidates = {start for start, end in evidence if end == opposite[:2] and old[:2] < start
+                      and start[0] == old[0]}
+    else:
+        candidates = {end for start, end in evidence if start == opposite[:2] and end < old[:2]
+                      and end[0] == old[0]}
+    if len(candidates) != 1:
+        return None
+    page, line = candidate = candidates.pop()
+    location = references.get(f"P{page}-L{line}")
+    if location is None or not any(c.isalnum() for c in location[2]):
+        return None
+    lower, upper = sorted((old[1], line))
+    for number in range(lower + 1, upper):
+        gap = references.get(f"P{page}-L{number}")
+        if gap is None or any(c.isalnum() for c in gap[2]):
+            return None
+    start, end = (candidate, opposite[:2]) if first else (opposite[:2], candidate)
+    if any(not start <= beginning <= finish <= end for beginning, finish in
+           _numbered_intervals(block.get("unidades_fonte"), references)):
+        return None
+    if _unit_confirms_boundary(block, edge, references, start, end):
+        return location
+    return None
+
+
 def _resolve_inventory_limits(result, raw_inventory, references, targets, sent, *, allow_pending=False):
     inventory = result.get("reconciliacao_anexos")
     if not isinstance(inventory, list):
         return
+    rows = result.get("paginas")
+    pending = _pending_pages(rows).intersection(targets, sent) if allow_pending and isinstance(rows, list) else set()
     locations = {}
     for index, block in enumerate(inventory):
         if not isinstance(block, dict):
@@ -496,8 +533,11 @@ def _resolve_inventory_limits(result, raw_inventory, references, targets, sent, 
             reference = limits[edge]
             location = references.get(reference) if isinstance(reference, str) else None
             if location is None or not any(character.isalnum() for character in location[2]):
-                raise v.StructureValidationError("referencia_limite_invalida", path + "/limites/" + edge,
-                                                 reference, "Referência de linha numerada e enviada nesta faixa.")
+                location = (_corroborated_pending_limit(raw_inventory[index], edge, location, references, pending)
+                            if pending and location is not None else None)
+                if location is None:
+                    raise v.StructureValidationError("referencia_limite_invalida", path + "/limites/" + edge,
+                                                     reference, "Referência de linha numerada e enviada nesta faixa.")
             resolved[edge] = location
         if resolved["inicio"][:2] > resolved["fim"][:2]:
             raise v.StructureValidationError("ordem_limites_invalida", path + "/limites", limits,
@@ -620,7 +660,7 @@ def _normalize_event_ids(result, targets):
     return aliases
 
 
-def _unique_inventory_link(inventory, identifier):
+def _unique_inventory_link(inventory, identifier, *, single_id=True):
     if not isinstance(inventory, list):
         return None
     link = None
@@ -631,7 +671,7 @@ def _unique_inventory_link(inventory, identifier):
         for unit_index, unit in enumerate(units):
             ids = unit.get("ids_eventos") if isinstance(unit, dict) else None
             if isinstance(ids, list) and identifier in ids:
-                if link is not None or ids != [identifier]:
+                if link is not None or ids.count(identifier) != 1 or (single_id and len(ids) != 1):
                     return None
                 link = block_index, unit_index
     return link
@@ -842,6 +882,67 @@ def _has_pending_origin_proof(result, record, page_id, evidenced, pending, pages
     return True
 
 
+def _discarded_evidence_matches_unit(record, raw_record, unit, raw_unit, bounds, scope, pages, references):
+    unit_origins = unit.get("paginas_origem")
+    if (not isinstance(unit_origins, list) or not unit_origins
+            or any(type(page) is not int or page not in scope for page in unit_origins)):
+        return False
+    from_unit = set(unit_origins)
+    if (_evidenced_pages(unit) != from_unit or not set(record["paginas_origem"]) <= from_unit
+            or any({"pagina", "trecho_literal"} <= item.keys() for item in v._walk(raw_record))):
+        return False
+    start, end = bounds
+    cited_unit = list(_numbered_intervals(raw_unit.get("evidencias"), references))
+    cited_record = list(_numbered_intervals(raw_record, references))
+    if (not cited_record or not all(start <= first <= last <= end for first, last in cited_unit)
+            or not all(any(left <= first <= last <= right for left, right in cited_unit)
+                       for first, last in cited_record)):
+        return False
+    try:
+        v._evidence(record, pages, from_unit)
+        v._evidence(unit, pages, from_unit)
+    except v.EvidenceValidationError:
+        return False
+    return True
+
+
+def _reopen_blocks_after_discard(result, raw, verified, discarded, pages, references):
+    inventory = result.get("reconciliacao_anexos")
+    records, raw_records = result["registros"], raw["registros"]
+    if not discarded or not isinstance(inventory, list) or len(records) != len(raw_records):
+        return
+    identifiers = [_draft_block_ids(block) for block in inventory]
+    links = Counter(identifier for ids in identifiers if ids is not None for identifier in ids)
+    counts = Counter(record["id"] for record in records if isinstance(record, dict) and isinstance(record.get("id"), str))
+    kept = {record["id"] for record in verified if isinstance(record, dict) and isinstance(record.get("id"), str)}
+    for block_index, (block, ids) in enumerate(zip(inventory, identifiers)):
+        if not ids or block.get("estado_revisao") != "revisada" or block.get("pendencias"):
+            continue
+        missing = set(ids) - kept
+        if (not missing or not missing <= discarded.keys() or any(links[rid] != 1 for rid in ids)
+                or any(counts[rid] != 1 for rid in missing)):
+            continue
+        raw_block = raw["reconciliacao_anexos"][block_index]
+        if len(raw_block["unidades_fonte"]) != len(block["unidades_fonte"]):
+            continue
+        start, end = (references[raw_block["limites"][edge]][:2] for edge in ("inicio", "fim"))
+        if block["paginas"] != list(range(start[0], end[0] + 1)):
+            continue
+        scope = set(block["paginas"])
+        for rid in missing:
+            link = _unique_inventory_link(inventory, rid, single_id=False)
+            if link is None or link[0] != block_index:
+                break
+            unit_index, record_index = link[1], discarded[rid]
+            if not _discarded_evidence_matches_unit(
+                records[record_index], raw_records[record_index], block["unidades_fonte"][unit_index],
+                raw_block["unidades_fonte"][unit_index], (start, end), scope, pages, references,
+            ):
+                break
+        else:
+            block.update(estado_revisao="pendente", pendencias=["Conferir as origens das fichas descartadas desta unidade."])
+
+
 def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
     rows, records = result.get("paginas"), result.get("registros")
     if not isinstance(rows, list) or not isinstance(records, list):
@@ -849,6 +950,7 @@ def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
     pending = _pending_pages(rows)
     target_set = set(targets)
     deferred_pages = set()
+    discarded_outside = {}
     verified = []
     for index, record in enumerate(records):
         identifier = record.get("id") if isinstance(record, dict) else None
@@ -865,6 +967,8 @@ def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
                 v._validate_records([record], targets, sent, pages, allow_pending_review=True)
             except v.EvidenceValidationError as exc:
                 if page_id in pending:
+                    if exc.diagnostic["motivo"] == "pagina_fora_do_registro":
+                        discarded_outside[identifier] = index
                     continue  # A fonte dessa ficha será conferida no complemento da página pendente.
                 if exc.diagnostic["motivo"] == "pagina_fora_do_registro":
                     scope = _pending_unit_scope(result, raw, index, identifier, evidenced.union(origins),
@@ -877,6 +981,7 @@ def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
                         and _has_pending_origin_proof(result, record, page_id, evidenced, pending, pages)):
                     continue  # O identificador permanece reservado e a fonte volta à consolidação.
         verified.append(record)
+    _reopen_blocks_after_discard(result, raw, verified, discarded_outside, pages, references)
     result["registros"] = verified
     for row in rows:
         if (isinstance(row, dict) and type(row.get("pagina")) is int and row["pagina"] in deferred_pages

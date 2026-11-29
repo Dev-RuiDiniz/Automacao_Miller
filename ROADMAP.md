@@ -76,6 +76,11 @@ uma página divergente quando a origem é única e evidenciada. Um inventário
 sem estado explícito segue como pendente quando o bloco declara pendências.
 O teste sintético no renderizador com a API direta confirmou três chamadas e
 um PDF único. O teste pela landing desde o upload segue pendente.
+Na stack local, a homologação do documento real com Luna permanece
+bloqueada. Em 28/11/2026, a execução 151 terminou com evidência de origem
+ambígua na primeira análise. O protocolo não tinha PDF de relatório
+nem tentativa ativa na checagem. Uma validação com outro modelo da API
+direta requer autorização para o documento.
 
 **26/11/2026 — Limite do PDF Anvisa V8.** O renderizador gera uma versão
 resumida quando o conteúdo excede 20 páginas. As fichas integrais permanecem

@@ -7327,3 +7327,16 @@ falta essa prova, o diagnóstico separa as referências físicas sem
 texto das linhas inexistentes. Os 195 testes focados e a suíte
 com 598 aprovações passaram. A execução real 151 começou pelo
 Markdown salvo após a checagem do renderizador e da API.
+
+Na checagem local de 28/11/2026, a execução 151 encerrou em erro após
+4min50s. A primeira chamada real com Luna respondeu integralmente.
+Uma ficha tinha origens declaradas nas páginas 116 e 117 e um trecho
+que alcançava a 119. Seu ID constava em duas unidades pendentes e
+nenhuma delas comprovava todo o intervalo. A validação rejeitou a
+associação antes de enviar a segunda faixa. A consulta ao banco
+confirmou zero PDFs de relatório no protocolo e zero tentativas ativas.
+
+Não há correção documental comprovada para essa resposta. Uma consulta
+de metadados no mesmo dia confirmou acesso ao `gpt-6.1-sol` na API direta.
+Qualquer validação com outro modelo depende de autorização para uma nova
+tentativa com o documento.

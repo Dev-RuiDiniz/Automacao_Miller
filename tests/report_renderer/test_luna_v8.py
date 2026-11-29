@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
-from infra.report_renderer import anvisa_v8 as v, luna_v8 as luna
+from infra.report_renderer import anvisa_v8 as v, luna_v8 as luna, transport
 from infra.report_renderer.app import app
 from tests.report_renderer.test_incremental import checkpoint, full_record, response as incremental_response, source
 
@@ -278,7 +278,7 @@ def test_luna_exige_inventario_mesmo_quando_api_retorna_json_sem_ele(monkeypatch
     assert "reconciliacao_anexos" in response_schema["schema"]["required"]
     record_schema, _ = response_schema["schema"]["properties"]["registros"]["items"]["anyOf"]
     assert record_schema["additionalProperties"] is True
-    assert record_schema["properties"]["campos_adicionais"] == {"type": "object"}
+    assert record_schema["properties"]["campos_adicionais"]["anyOf"][0] == {"type": "object"}
     path, = diagnostics_root.rglob("ANV8D-*.json")
     fault = json.loads(path.read_text())["falha"]
     assert (fault["motivo"], fault["campo"]) == ("lista_obrigatoria", "/reconciliacao_anexos")
@@ -319,6 +319,72 @@ def test_luna_recupera_metadado_de_parte_so_quando_complemento_e_inequivoco(
         assert "report_pdf_base64" not in result.json()
         path, = diagnostics_root.rglob("ANV8D-*.json")
         assert json.loads(path.read_text())["falha"]["motivo"] == "complementos_invalidos"
+
+
+@pytest.mark.parametrize("case", ["valido", "campo_desconhecido", "campo_encadeado", "campo_com_sobrescrita",
+                                 "campo_proibido", "expansao_excessiva", "entre_partes"])
+def test_luna_expande_campos_iguais_da_propria_resposta_sem_perder_fatos(monkeypatch, diagnostics_root, case):
+    calls = []
+    approved = []
+
+    def compact(targets):
+        page = targets[0]
+        expected = [full_record(page, suffix) for suffix in ("A", "B")]
+        for record in expected:
+            record["ato"] = expected[0]["ato"]
+            record["ressalvas"] = [{"pagina": page, "trecho_literal": f"Evento A{page}\nEvento B{page}"}]
+        approved.extend(expected)
+        marker = {"trecho_ref": {"inicio": f"P{page}-L2", "fim": f"P{page}-L3"}}
+        pool = {"C1": dict(expected[0]["ato"], evidencias=[{"trecho_ref": {"inicio": f"P{page}-L2"}}]),
+                "C2": [marker]}
+        packed = [dict(record, ato={"$campo": "C1"}, ressalvas={"$campo": "C2"}) for record in expected]
+        return dict(response(targets, packed), campos_compartilhados=pool)
+
+    def request(messages, *_, **options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == [3, 4]:
+            return {"contexto_necessario": targets}
+        if targets is None:
+            assert data["partes"][0]["registros"] == approved
+            assert "campos_compartilhados" not in data["partes"][0]
+            supplement = compact([3, 4])
+            if case == "entre_partes":
+                supplement.pop("campos_compartilhados")
+            return {"complementos": [dict(supplement, parte=2)],
+                    "sintese": [{"texto": "Duas unidades conferidas.", "ids_eventos": [r["id"] for r in approved]}]}
+
+        schema = options["schema"]
+        assert "campos_compartilhados" in schema["properties"] and "campos_compartilhados" not in schema["required"]
+        result = compact(targets)
+        if case == "campo_desconhecido":
+            result["registros"][0]["ato"] = {"$campo": "C99"}
+        if case == "campo_encadeado":
+            result["campos_compartilhados"]["C1"] = {"$campo": "C2"}
+        if case == "campo_com_sobrescrita":
+            result["registros"][0]["ato"] = {"$campo": "C1", "valor": "Outro valor."}
+        if case == "campo_proibido":
+            result["registros"][0]["categoria"] = {"$campo": "C1"}
+        return result
+
+    if case == "expansao_excessiva":
+        monkeypatch.setattr(transport, "MAX_EXPANDED_BYTES", 1000)
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    assert calls == ([[1, 2], [3, 4], None] if case in {"valido", "entre_partes"} else [[1, 2]])
+    if case == "valido":
+        assert result.status_code == 200, result.text
+        with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+            assert [json.loads(line) for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()] == approved
+            assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
+    else:
+        assert result.status_code == 422
+        assert "report_pdf_base64" not in result.json()
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        expected = {"campo_encadeado": "campo_compartilhado_invalido", "expansao_excessiva": "expansao_excessiva"}
+        assert json.loads(path.read_text())["falha"]["motivo"] == expected.get(case, "referencia_campo_invalida")
 
 
 @pytest.mark.parametrize(("failed_call", "reason", "stage", "phase", "error_code", "expected_timeout"), [
@@ -1190,7 +1256,7 @@ def test_luna_resolve_pagina_e_citacao_por_referencia_na_ficha_e_no_inventario(m
         item = full_record(1)
         item["paginas_origem"] = [1, 2, 3]
         full = options["schema"]["properties"]["registros"]["items"]["anyOf"][0]
-        fields = full["properties"]["ato"]["properties"]["evidencias"]["items"]["properties"]
+        fields = full["properties"]["ato"]["anyOf"][0]["properties"]["evidencias"]["items"]["properties"]
         if "trecho_ref" in fields:
             evidence = {"trecho_ref": {"inicio": "P2-L3", "fim": "P2-L4"}}
         else:

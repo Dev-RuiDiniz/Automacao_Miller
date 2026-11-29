@@ -7250,3 +7250,25 @@ as demais fichas que não comprovavam a origem. Os 147 testes de
 Luna e balanceamento e a suíte com 572 aprovações passaram. O
 renderizador ficou saudável e a execução real 143 começou pelo
 Markdown salvo.
+
+Na execução 143, a primeira análise foi aceita com 26.942 tokens de
+saída. A segunda consumiu o teto de 128.000, dos quais 12.519 foram
+de raciocínio. A saída incompleta foi rejeitada antes da consolidação.
+O protocolo encerrou em erro em 14min07s.
+
+O transporte aceita um dicionário de campos integrais idênticos por
+resposta. Em replay, a projeção da primeira resposta de 141 passou de
+142.046 para 122.585 bytes e reconstruiu os mesmos objetos. O
+complemento mais repetitivo da execução 131 reduziu 21,8%. A execução
+143 não forneceu resposta integral para medir o mesmo ganho.
+
+O corte também considera diretamente a diferença de identificadores
+por página entre as faixas. A maior janela pode crescer até 10% em
+relação ao corte anterior, incluindo a sobreposição. Nessa fonte, o
+replay passou de 876 e 1.205 para 1.024 e 1.057 identificadores.
+O cálculo não decide pertinência regulatória.
+
+Passaram os 178 testes de Luna, balanceamento e transporte e a suíte
+com 581 aprovações. A nova imagem confirmou o esquema em uma resposta
+real com dados fictícios. A execução real 145 começou pelo Markdown
+salvo.

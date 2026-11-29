@@ -1138,7 +1138,9 @@ reconciliação, classificação de erros e download autenticado somente após
 O renderizador divide o Markdown paginado persistido em duas faixas contíguas,
 com até duas páginas de sobreposição por lado. Quando encontra identificadores
 de processo, usa o tamanho do texto e a quantidade de identificadores distintos
-por página para equilibrar a carga. A página de início da unidade
+por página para equilibrar a carga. Um novo ponto de corte pode reduzir a
+diferença no número de identificadores sem aumentar muito a maior entrada.
+A página de início da unidade
 determina a parte responsável pela ficha. O renderizador aguarda e valida a
 resposta da primeira análise antes de enviar a segunda faixa. Para um documento
 de uma página, há apenas uma faixa de análise. O índice de ocorrências literais
@@ -1204,6 +1206,9 @@ O modelo retorna JSON estruturado com todo o contrato V8, incluindo justificativ
 nas fichas completas, IDs no inventário e observações de cobertura de até
 96 caracteres. A API recebe o esquema do transporte no formato de resposta e o
 renderizador confere cobertura, inventário e evidências na fonte.
+Campos integrais idênticos de fichas podem usar referências ao
+dicionário da própria resposta. O renderizador expande esses campos
+antes das verificações e conserva a forma integral no relatório.
 Após a conferência das duas respostas, a chamada final recebe
 ambas as análises. Evidências longas já verificadas seguem por página e
 localizador nessa chamada. O renderizador conserva os trechos literais para

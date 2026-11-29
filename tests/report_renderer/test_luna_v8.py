@@ -47,6 +47,14 @@ def _client(monkeypatch, model=None, provider="openrouter"):
     return TestClient(app)
 
 
+def _mock_responses(content, **fields):
+    body = {"model": luna.OPENAI_MODEL, "status": "completed", "id": "resp_sintetica", "output": [
+        {"type": "reasoning", "summary": []},
+        {"type": "message", "role": "assistant", "status": "completed", "content": content},
+    ]}
+    return io.BytesIO(json.dumps({**body, **fields}).encode())
+
+
 def test_luna_indice_compacto_reconstroi_ocorrencias_e_escopos():
     first = "11111.222222/2026-01"
     second = "33333.444444/2026-02"
@@ -92,16 +100,33 @@ def test_luna_informa_limites_textuais_das_paginas_enviadas_preservando_rotulos(
 
 @pytest.mark.parametrize(("provider", "large", "completion", "effort", "limit"), [
     ("openai", True, False, "xhigh", 96000),
-    ("openai", True, True, "xhigh", 96000),
-    ("openai", False, True, "xhigh", 96000),
+    ("openai", True, True, "max", 96000),
+    ("openai", False, True, "max", 96000),
     ("openai", False, False, "medium", 48000),
     ("openrouter", True, False, "medium", 48000),
+    ("openrouter", True, True, "medium", 48000),
 ])
 def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, large, completion, effort, limit):
     model = luna.OPENAI_MODEL if provider == "openai" else luna.MODEL
+    calls = []
 
     def open_request(outbound, *, timeout):
         payload = json.loads(outbound.data)
+        calls.append(outbound.full_url)
+        assert timeout == 20
+        if provider == "openai" and completion:
+            assert outbound.full_url == "https://api.openai.com/v1/responses"
+            assert payload == {
+                "model": model, "input": messages, "stream": False,
+                "reasoning": {"effort": "max"}, "store": False, "background": False,
+                "max_output_tokens": limit,
+                "text": {"format": {"type": "json_schema", "name": "miller_anvisa_v8",
+                                     "strict": False, "schema": schema}},
+            }
+            return _mock_responses([{"type": "output_text", "text": "{"}, {"type": "output_text", "text": "}"}],
+                                   usage={"input_tokens": 123, "output_tokens": 456, "total_tokens": 579,
+                                          "output_tokens_details": {"reasoning_tokens": 321}})
+        assert outbound.full_url == (luna.OPENAI_URL if provider == "openai" else v.URL)
         assert payload["max_completion_tokens"] == limit
         assert payload["response_format"] == {
             "type": "json_schema",
@@ -121,11 +146,41 @@ def test_luna_registra_orcamento_e_metricas_da_chamada(monkeypatch, provider, la
     messages = [{"role": "user", "content": "a" * (luna.DENSE_REQUEST_BYTES if large else 1)}]
     schema = {"properties": {"complementos" if completion else "registros": {}}}
     result = luna._request(messages, "sintetica", 20, provider=provider, schema=schema)
+    assert len(calls) == 1
     assert result.metrics["esforco"] == effort
     assert result.metrics["limite_saida"] == limit
     assert result.metrics["prompt_tokens"] == 123
     assert result.metrics["completion_tokens"] == 456
     assert result.metrics["reasoning_tokens"] == 321
+
+
+@pytest.mark.parametrize(("case", "error", "message"), [
+    ("recusa", v.AnvisaError, "incompleta ou interrompida"),
+    ("limite_saida", v.AnvisaOutputLimit, "limite de saída"),
+    ("filtro", v.AnvisaError, "incompleta ou interrompida"),
+    ("sem_texto", v.AnvisaError, "JSON esperado"),
+    ("modelo_errado", v.AnvisaError, "não confirmou o modelo"),
+])
+def test_luna_rejeita_resposta_final_invalida_sem_fallback(monkeypatch, case, error, message):
+    calls = []
+
+    def open_request(outbound, *, timeout):
+        calls.append((outbound.full_url, timeout))
+        assert outbound.full_url == "https://api.openai.com/v1/responses"
+        if case == "recusa":
+            return _mock_responses([{"type": "refusal", "refusal": "Recusa sintética."}])
+        if case in {"limite_saida", "filtro"}:
+            reason = "max_output_tokens" if case == "limite_saida" else "content_filter"
+            return _mock_responses([], status="incomplete", incomplete_details={"reason": reason})
+        if case == "sem_texto":
+            return _mock_responses([])
+        return _mock_responses([{"type": "output_text", "text": "{}"}], model="modelo-sintetico-diferente")
+
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    with pytest.raises(error, match=message):
+        luna._request([{"role": "user", "content": "análise sintética"}], "sintetica", None,
+                      provider="openai", schema={"properties": {"complementos": {}}})
+    assert calls == [("https://api.openai.com/v1/responses", 600)]
 
 
 def test_luna_exige_inventario_mesmo_quando_api_retorna_json_sem_ele(monkeypatch, diagnostics_root):
@@ -211,7 +266,8 @@ def test_luna_registra_diagnostico_privado_de_transporte_sem_repetir_chamada(
 
     def open_request(outbound, *, timeout):
         payload = json.loads(outbound.data)
-        data = json.loads(payload["messages"][-1]["content"])
+        key = "input" if outbound.full_url == "https://api.openai.com/v1/responses" else "messages"
+        data = json.loads(payload[key][-1]["content"])
         calls.append((data.get("paginas_alvo"), timeout))
         if len(calls) == failed_call:
             if stage == "abertura":
@@ -255,21 +311,24 @@ def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
     def open_request(outbound, *, timeout):
         nonlocal now
         payload = json.loads(outbound.data)
-        data = json.loads(payload["messages"][-1]["content"])
+        responses = outbound.full_url == "https://api.openai.com/v1/responses"
+        key = "input" if responses else "messages"
+        data = json.loads(payload[key][-1]["content"])
         pages = data.get("paginas_alvo")
-        calls.append((pages, timeout))
+        calls.append((pages, timeout, outbound.full_url))
         now = next(elapsed)
         if pages == [1]:
             result = response(pages)
         elif pages == [2]:
             result = {"contexto_necessario": [2]}
         else:
-            response_schema = payload["response_format"]["json_schema"]["schema"]
+            response_schema = payload["text"]["format"]["schema"]
             assert set(response_schema["required"]) == {"sintese", "complementos"}
             supplement = response_schema["properties"]["complementos"]["items"]
             assert "reconciliacao_anexos" in supplement["required"]
             assert supplement["properties"]["parte"]["enum"] == [2]
             result = {"sintese": [], "complementos": [dict(response([2]), parte=2)]}
+            return _mock_responses([{"type": "output_text", "text": json.dumps(result)}])
         return io.BytesIO(json.dumps({"model": luna.OPENAI_MODEL, "choices": [{
             "finish_reason": "stop", "message": {"content": json.dumps(result)},
         }]}).encode())
@@ -281,7 +340,8 @@ def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):
         "/v1/analyze-anvisa-v8", json=_payload(text), headers={"X-Internal-Token": "token-sintetico"},
     )
     assert result.status_code == 200, result.text
-    assert calls == [([1], 600), ([2], 500), (None, 200)]
+    assert calls == [([1], 600, luna.OPENAI_URL), ([2], 500, luna.OPENAI_URL),
+                     (None, 200, "https://api.openai.com/v1/responses")]
     assert result.json()["report_context"]["analysis_checkpoint"]["chamadas"] == 3
 
 

@@ -21,6 +21,7 @@ from . import anvisa_v8 as v
 
 OPENAI_MODEL = "gpt-6-luna"
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 MODEL = f"openai/{OPENAI_MODEL}"
 OBSERVATION_LIMIT = 96
 CONTEXT_OVERLAP = 2
@@ -241,33 +242,66 @@ class _TransportError(v.AnvisaError):
         super().__init__(f"IA: falha de conexão ou tempo limite na chamada ao Luna via {provider}.")
 
 
+def _responses_content(body):
+    status = body["status"]
+    incomplete = body.get("incomplete_details")
+    if status == "incomplete" and isinstance(incomplete, dict) and incomplete.get("reason") == "max_output_tokens":
+        raise v.AnvisaOutputLimit("IA: resposta do Luna incompleta por limite de saída.")
+    if status != "completed" or body.get("error") or incomplete:
+        raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
+    fragments = []
+    for item in body["output"]:
+        if item["type"] == "reasoning":
+            continue
+        if item["type"] != "message" or item["role"] != "assistant":
+            raise ValueError
+        if item["status"] != "completed":
+            raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
+        for content in item["content"]:
+            if content["type"] == "refusal":
+                raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
+            if content["type"] != "output_text":
+                raise ValueError
+            fragments.append(content["text"])
+    return "".join(fragments)
+
+
 def _request(messages, key, remaining, *, provider, schema):
     direct = provider == "openai"
     model = OPENAI_MODEL if direct else MODEL
     provider_name = "OpenAI" if direct else "OpenRouter"
     properties = schema["properties"]
+    responses_api = direct and "complementos" in properties
     dense_analysis = ("registros" in properties
                       and len(messages[-1]["content"].encode()) >= DENSE_REQUEST_BYTES)
-    effort = "xhigh" if direct and ("complementos" in properties or dense_analysis) else "medium"
+    effort = "medium"
+    if responses_api:
+        effort = "max"
+    elif direct and dense_analysis:
+        effort = "xhigh"
     limit = DENSE_OPENAI_TIMEOUT if direct and effort != "medium" else REQUEST_TIMEOUT
     timeout = limit if remaining is None else min(remaining, limit)
-    payload = {
-        "model": model, "messages": messages, "stream": False,
-        "max_completion_tokens": 48000 if effort == "medium" else 96000,
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {"name": "miller_anvisa_v8", "strict": False, "schema": schema},
-        },
-    }
-    if direct:
-        payload.update(store=False, reasoning_effort=effort)
+    output_limit = 48000 if effort == "medium" else 96000
+    schema_format = {"name": "miller_anvisa_v8", "strict": False, "schema": schema}
+    payload = {"model": model, "stream": False}
+    if responses_api:
+        endpoint = OPENAI_RESPONSES_URL
+        payload.update(input=messages, reasoning={"effort": effort}, store=False, background=False,
+                       max_output_tokens=output_limit, text={"format": {"type": "json_schema", **schema_format}})
     else:
-        payload.update(
-            reasoning={"effort": "medium"},
-            provider={"only": ["openai"], "data_collection": "deny", "require_parameters": True, "allow_fallbacks": False},
-            plugins=[{"id": plugin, "enabled": False} for plugin in ("web", "context-compression", "pareto-router")],
-        )
-    request = Request(OPENAI_URL if direct else v.URL, data=v._json(payload), headers={
+        endpoint = OPENAI_URL if direct else v.URL
+        payload.update(messages=messages, max_completion_tokens=output_limit,
+                       response_format={"type": "json_schema", "json_schema": schema_format})
+        if direct:
+            payload.update(store=False, reasoning_effort=effort)
+        else:
+            payload.update(
+                reasoning={"effort": "medium"},
+                provider={"only": ["openai"], "data_collection": "deny", "require_parameters": True,
+                          "allow_fallbacks": False},
+                plugins=[{"id": plugin, "enabled": False} for plugin in ("web", "context-compression", "pareto-router")],
+            )
+    request = Request(endpoint, data=v._json(payload), headers={
         "Authorization": f"Bearer {key}", "Content-Type": "application/json",
     }, method="POST")
     stage = "abertura"
@@ -284,26 +318,34 @@ def _request(messages, key, remaining, *, provider, schema):
     except (ValueError, UnicodeError):
         raise v.AnvisaError("IA: resposta HTTP do Luna inválida.") from None
     try:
-        choice = body["choices"][0]
-        if choice["finish_reason"] == "length":
-            raise v.AnvisaOutputLimit("IA: resposta do Luna incompleta por limite de saída.")
-        if choice["finish_reason"] != "stop" or choice.get("error") or body.get("error") or choice["message"].get("refusal"):
-            raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
+        if responses_api:
+            content = _responses_content(body)
+        else:
+            choice = body["choices"][0]
+            if choice["finish_reason"] == "length":
+                raise v.AnvisaOutputLimit("IA: resposta do Luna incompleta por limite de saída.")
+            if (choice["finish_reason"] != "stop" or choice.get("error") or body.get("error")
+                    or choice["message"].get("refusal")):
+                raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
+            content = choice["message"]["content"]
         if not re.fullmatch(rf"{re.escape(model)}(?:-\d{{8}}|-\d{{4}}-\d{{2}}-\d{{2}})?", body.get("model") or ""):
             raise v.AnvisaError(f"IA: a resposta de {provider_name} não confirmou o modelo Luna solicitado.")
-        result = json.loads(choice["message"]["content"])
+        result = json.loads(content)
         if not isinstance(result, dict):
             raise ValueError
         usage = body.get("usage")
         usage = usage if isinstance(usage, dict) else {}
-        metrics = {name: usage[name] for name in ("prompt_tokens", "completion_tokens", "total_tokens")
-                   if type(usage.get(name)) is int and usage[name] >= 0}
-        completion_details = usage.get("completion_tokens_details")
+        prompt_key, output_key, detail_key = (("input_tokens", "output_tokens", "output_tokens_details") if responses_api
+                                               else ("prompt_tokens", "completion_tokens", "completion_tokens_details"))
+        metrics = {name: usage[key] for name, key in (("prompt_tokens", prompt_key), ("completion_tokens", output_key),
+                                                     ("total_tokens", "total_tokens"))
+                   if type(usage.get(key)) is int and usage[key] >= 0}
+        completion_details = usage.get(detail_key)
         completion_details = completion_details if isinstance(completion_details, dict) else {}
         reasoning = completion_details.get("reasoning_tokens")
         if type(reasoning) is int and reasoning >= 0:
             metrics["reasoning_tokens"] = reasoning
-        metrics.update(esforco=effort, limite_saida=payload["max_completion_tokens"],
+        metrics.update(esforco=effort, limite_saida=output_limit,
                        entrada_bytes=len(request.data), saida_bytes=len(v._json(result)))
         return v.ModelResult(result, body.get("id"), metrics)
     except v.AnvisaError:

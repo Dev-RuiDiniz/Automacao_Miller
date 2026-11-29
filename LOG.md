@@ -7141,3 +7141,20 @@ Os 101 testes de Luna e balanceamento e a suíte completa com 526
 aprovações passaram. O renderizador ficou saudável, a consulta à
 OpenAI respondeu HTTP 200 e a execução real 131 começou pelo
 Markdown salvo.
+
+Na execução 131, as três chamadas reais concluíram em 10min11s.
+A consolidação devolveu 37 páginas pendentes e usou como limite uma
+linha sem texto numerado. A unidade mais próxima não confirmava esse
+limite. A validação interrompeu o fluxo antes do PDF. A API registrou
+45.710 tokens de saída na terceira chamada, abaixo do limite de 96.000.
+
+A Responses API confirmou com entrada fictícia o mesmo modelo
+`gpt-6-luna` no esforço `max`. Um segundo teste confirmou o esquema
+de complemento do V8. A rota pode ser usada para a terceira chamada
+quando houver páginas pendentes, em primeiro plano e com `store: false`.
+
+Somente a consolidação direta com complementos passou a usar essa rota.
+O renderizador mantém as duas análises sequenciais e o limite de 96.000
+tokens na terceira chamada. Os 107 testes de Luna e balanceamento e a
+suíte completa com 532 aprovações passaram. O teste fictício pela nova
+imagem confirmou a resposta real da API antes da execução 133.

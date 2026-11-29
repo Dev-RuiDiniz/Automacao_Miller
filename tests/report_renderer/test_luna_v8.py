@@ -490,6 +490,62 @@ def test_luna_expande_campos_iguais_da_propria_resposta_sem_perder_fatos(monkeyp
         assert json.loads(path.read_text())["falha"]["motivo"] == expected
 
 
+@pytest.mark.parametrize(("case", "reason"), [
+    ("id_zero_e_peticao", None),
+    ("id_zero_encadeado", "campo_compartilhado_invalido"),
+    ("peticao_valor_incompleto", "referencia_campo_invalida"),
+    ("peticao_campo_proibido", "referencia_campo_invalida"),
+    ("peticao_objeto_em_vez_de_lista", "referencia_campo_invalida"),
+    ("id_zero_complemento", "campo_compartilhado_invalido"),
+    ("peticao_complemento", "referencia_campo_invalida"),
+])
+def test_luna_expande_id_zero_e_campos_integrais_de_peticao_so_nas_analises(monkeypatch, diagnostics_root, case, reason):
+    calls = []
+    expanded = []
+
+    def compact(targets):
+        record = full_record(targets[0], "A")
+        field = record["ato"]
+        expanded.append(dict(record, peticoes=[{"assunto": field, "motivo": field}]))
+        pool = {"C1": field}
+        if case in {"id_zero_e_peticao", "id_zero_complemento", "id_zero_encadeado"}:
+            pool["C0"] = [] if case != "id_zero_encadeado" else {"$campo": "C1"}
+            record["apresentacoes"] = {"$campo": "C0"}
+        if case != "id_zero_complemento":
+            petition = {"assunto": {"$campo": "C1"}, "motivo": {"$campo": "C1"}}
+            record["peticoes"] = {"0": petition} if case == "peticao_objeto_em_vez_de_lista" else [petition]
+            if case == "peticao_campo_proibido":
+                petition["evidencias"] = {"$campo": "C1"}
+            if case == "peticao_valor_incompleto":
+                pool["C1"] = {"estado": "nao_localizado", "valor": None}
+        return dict(response(targets, [record]), campos_compartilhados=pool)
+
+    def request(messages, *_, **options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == [1, 2]:
+            return response(targets) if case.endswith("_complemento") else compact(targets)
+        if targets == [3, 4]:
+            return {"contexto_necessario": targets} if case.endswith("_complemento") else response(targets)
+        if case.endswith("_complemento"):
+            return {"complementos": [dict(compact([3, 4]), parte=2)], "sintese": []}
+        assert data["partes"][0]["registros"] == expanded
+        return {"sintese": [{"texto": "Petição conferida.", "ids_eventos": [expanded[0]["id"]]}]}
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    assert calls == ([[1, 2], [3, 4], None] if reason is None or case.endswith("_complemento") else [[1, 2]])
+    if reason is None:
+        assert result.status_code == 200, result.text
+        assert base64.b64decode(result.json()["report_pdf_base64"]).startswith(b"%PDF-")
+    else:
+        assert result.status_code == 422, result.text
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        assert json.loads(path.read_text())["falha"]["motivo"] == reason
+
+
 @pytest.mark.parametrize(("failed_call", "reason", "stage", "phase", "error_code", "expected_timeout"), [
     (1, "conexao", "abertura", "analise_parcial", "ECONNREFUSED", 360),
     (3, "timeout", "leitura", "consolidacao", "ETIMEDOUT", 900),

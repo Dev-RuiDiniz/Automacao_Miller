@@ -7378,3 +7378,26 @@ preservou 43 fichas e 481 evidências. No contêiner, a suíte Python
 registrou 607 aprovações, incluindo a geração de PDF sintético em três
 chamadas, e 15 testes ignorados. O renderizador local atualizado retomou a análise
 real com Terra pela execução 155, mantendo o orçamento já registrado.
+
+A execução 155 falhou na abertura da primeira chamada com
+`ENETUNREACH`, após 4,044s e sem métrica de uso. A consulta aos metadados
+da API direta a partir do mesmo contêiner respondeu HTTP 200 em seguida.
+A reprodução isolada confirmou o diagnóstico, a ausência de reenvio
+automático e a preservação da reserva. Dez testes de transporte e
+orçamento passaram. O total comprometido ficou em US$ 5,909231.
+
+Na execução 157, a primeira resposta completa usou `C0` como chave local
+para um valor integral, com 22 referências nas fichas. O decodificador
+exigia numeração a partir de `C1` e rejeitou a resposta antes da segunda
+chamada. A chave não continha referências encadeadas. O controle registrou
+US$ 7,823768 comprometidos após contabilizar a resposta.
+
+O replay encontrou também referências aos campos integrais `assunto` e
+`motivo` de petições. A expansão para as análises iniciais passou a aceitar
+`C0` e esses dois campos, mantendo a conferência de evidências após a
+expansão e o limite de tamanho. A reprodução offline da resposta validou
+25 fichas, 35 blocos e 327 evidências, com 114 páginas analisadas e 15
+pendentes na primeira faixa. A suíte Python no contêiner registrou 614
+aprovações e 15 testes ignorados. A validação sintética gerou o PDF em
+três chamadas e confirmou os dados restaurados na entrada da terceira.
+A execução real 159 retomou a análise no renderizador local atualizado.

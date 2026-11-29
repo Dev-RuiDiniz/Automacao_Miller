@@ -1227,9 +1227,9 @@ def _validate_part(result, targets, sent, pages, references, *, allow_pending=Fa
     return checked
 
 
-def _expand_shared_fields(result, pages, sent):
+def _expand_shared_fields(result, pages, sent, *, allow_initial_variants=False):
     if "campos_compartilhados" in result or any(transport.FIELD_REF in item for item in v._walk(result)):
-        return transport.expand_fields(result, pages, sent)
+        return transport.expand_fields(result, pages, sent, allow_initial_variants=allow_initial_variants)
     return result
 
 
@@ -1238,7 +1238,7 @@ def _ignore_unused_shared_metadata(result):
     if not isinstance(pool, dict):
         return result, 0
     candidates = {key for key, value in pool.items()
-                  if isinstance(key, str) and not re.fullmatch(SHARED_FIELD_ID_PATTERN, key)
+                  if isinstance(key, str) and key != "C0" and not re.fullmatch(SHARED_FIELD_ID_PATTERN, key)
                   and isinstance(value, (dict, list)) and not any(transport.FIELD_REF in item for item in v._walk(value))}
     if not candidates:
         return result, 0
@@ -1268,7 +1268,7 @@ def _part(pages, targets, base, request, diagnose):
         result, ignored = _ignore_unused_shared_metadata(result)
         if ignored:
             review_notices["campos_compartilhados_ignorados"] = {"motivo": "id_nao_canonico_sem_uso", "quantidade": ignored}
-        result = _expand_shared_fields(result, pages, sent)
+        result = _expand_shared_fields(result, pages, sent, allow_initial_variants=True)
         result, notices = _quarantine_pending_references(result, targets, sent, references)
         if notices:
             review_notices["rascunhos_rejeitados"] = notices

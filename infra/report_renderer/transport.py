@@ -320,42 +320,56 @@ def rejected_view(result, data):
         return quarantine(restored)
 
 
-def expand_fields(result, pages, window):
+def expand_fields(result, pages, window, *, allow_initial_variants=False):
     """Restaura campos integrais sem herança nem referências entre chamadas."""
     pool = result.get("campos_compartilhados", {})
     if not isinstance(pool, dict):
         _fail("dicionario_campos_invalido", "/campos_compartilhados", pool, "Dicionário local C1, C2... de valores integrais.")
     for cid, value in pool.items():
-        if (not isinstance(cid, str) or not re.fullmatch(r"C[1-9][0-9]{0,5}", cid)
-                or not isinstance(value, (dict, list))
+        valid_id = isinstance(cid, str) and (re.fullmatch(r"C[1-9][0-9]{0,5}", cid)
+                                             or (allow_initial_variants and cid == "C0"))
+        if (not valid_id or not isinstance(value, (dict, list))
                 or any(FIELD_REF in item for _, item in v._walk_paths(value))):
             _fail("campo_compartilhado_invalido", "/campos_compartilhados", cid,
-                  "Valor integral de campo, sem referências $campo encadeadas.")
+                  "ID local válido e valor integral de campo, sem referências $campo encadeadas.")
         if window is not None:
             v._evidence(value, pages, window, path="/campos_compartilhados/" + cid)
     raw = {key: value for key, value in result.items() if key != "campos_compartilhados"}
     total = len(v._json(raw))
-    replacements = {}
+    replacements = []
+    expected = "Referência local conhecida como valor integral de um campo permitido da ficha."
     for path, item in v._walk_paths(raw):
         if FIELD_REF not in item:
             continue
         cid = item[FIELD_REF]
         parts = path.split("/")
-        if (set(item) != {FIELD_REF} or not isinstance(cid, str) or cid not in pool
-                or not isinstance(raw.get("registros"), list)
-                or len(parts) != 4 or parts[1] != "registros" or not parts[2].isdigit()
-                or parts[3] not in SHARED_FIELDS):
-            _fail("referencia_campo_invalida", path, item,
-                  "Referência local conhecida como valor integral de um campo permitido da ficha.")
-        total += len(v._json(pool[cid]))
+        value = pool.get(cid) if isinstance(cid, str) else None
+        field = parts[-1]
+        record_field = len(parts) == 4 and field in SHARED_FIELDS
+        petition_field = (allow_initial_variants and len(parts) == 6 and parts[3] == "peticoes"
+                          and field in {"assunto", "motivo"} and isinstance(value, dict)
+                          and {"estado", "valor", "evidencias"} <= value.keys())
+        if (set(item) != {FIELD_REF} or value is None
+                or not isinstance(raw.get("registros"), list) or not (record_field or petition_field)
+                or parts[1] != "registros" or not parts[2].isdigit()):
+            _fail("referencia_campo_invalida", path, item, expected)
+        record_index = int(parts[2])
+        petition_index = None
+        if petition_field:
+            if not isinstance(raw["registros"][record_index].get("peticoes"), list):
+                _fail("referencia_campo_invalida", path, item, expected)
+            petition_index = int(parts[4])
+        total += len(v._json(value))
         if total > MAX_EXPANDED_BYTES:
             _fail("expansao_excessiva", path, None, "Resultado expandido dentro do orçamento de validação.")
-        replacements[path] = pool[cid]
+        replacements.append((record_index, petition_index, field, value))
     # Copiar somente após conferir a amplificação de todas as referências.
     restored = copy.deepcopy(raw)
-    for path, value in replacements.items():
-        _, _, index, field = path.split("/")
-        restored["registros"][int(index)][field] = copy.deepcopy(value)
+    for record_index, petition_index, field, value in replacements:
+        destination = restored["registros"][record_index]
+        if petition_index is not None:
+            destination = destination["peticoes"][petition_index]
+        destination[field] = copy.deepcopy(value)
     return restored
 
 

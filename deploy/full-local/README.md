@@ -47,6 +47,12 @@ Para aplicar outro valor autorizado, use `ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS`
 com o total em microdólares, incluindo tentativas anteriores. Um dólar
 equivale a 1.000.000 de microdólares. O gasto do protocolo fica preservado
 no volume privado de diagnósticos entre tentativas e recriações do contêiner.
+Quando a tentativa anterior recebeu a primeira resposta completa e falhou na
+validação dessa faixa, `ANVISA_TERRA_TEST_RESUME_DIAGNOSTIC` pode apontar para o
+diagnóstico privado dela. O renderizador confere o protocolo, modelo, fonte e
+faixa e orçamento, revalida a resposta e só então envia a segunda análise.
+A configuração deixa de ser válida quando outra chamada altera o registro
+de gasto. Retire-a após o uso.
 
 ### OpenRouter
 

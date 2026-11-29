@@ -29,6 +29,38 @@ def diagnostic_context(value) -> dict:
     return dict(value)
 
 
+def load_first_analysis(reference, source_sha256, context, *, model, prompt_sha256, budget_state):
+    """Carrega a primeira resposta registrada antes de qualquer nova chamada."""
+    if (not re.fullmatch(r"ANV8D-[a-f0-9]{32}", reference)
+            or not re.fullmatch(r"[a-f0-9]{64}", source_sha256)
+            or context.get("attempt_number", 1) <= 1):
+        raise DiagnosticStorageError("Identificador de retomada inválido.")
+    try:
+        directory = DIAGNOSTICS_DIR / source_sha256
+        path, = directory.glob(f"tentativa-*/*/{reference}.json")
+        if path.stat().st_size > 16 * 1024 * 1024:
+            raise ValueError
+        saved = json.loads(path.read_bytes())
+        previous_context = diagnostic_context(saved["context"])
+        previous_attempt = previous_context["attempt_number"]
+        metrics = saved["metricas_chamadas"]
+        if (saved["schema_version"] != 1 or saved["diagnostic_id"] != reference or saved["run_id"] != path.parent.name
+                or saved["source_markdown_sha256"] != source_sha256 or saved["provider"] != "openai"
+                or saved["model"] != model or saved["prompt_sha256"] != prompt_sha256
+                or saved["orcamento_terra"] != budget_state
+                or previous_context["submission_id"] != context["submission_id"]
+                or previous_attempt >= context["attempt_number"] or path.parent.parent.name != f"tentativa-{previous_attempt}"
+                or not isinstance(metrics, list) or len(metrics) != 1 or not isinstance(metrics[0], dict)
+                or any(type(metrics[0].get(key)) is not int or metrics[0][key] <= 0
+                       for key in ("prompt_tokens", "completion_tokens"))
+                or not isinstance(saved["bloco"], dict) or not isinstance(saved["resposta_rejeitada"], dict)):
+            raise ValueError
+        return {"bloco": saved["bloco"], "resultado": saved["resposta_rejeitada"], "metricas": metrics[0],
+                "diagnostico": reference, "execucao": previous_context["execution_id"]}
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        raise DiagnosticStorageError("Primeira resposta privada ausente, inválida ou incompatível.") from None
+
+
 class DiagnosticWriter:
     def __init__(self, source_sha256: str, context: dict):
         self.context = diagnostic_context(context) if context else {}

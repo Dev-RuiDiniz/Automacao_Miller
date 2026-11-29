@@ -7530,3 +7530,18 @@ validadas na consolidação. No replay, a entrada caiu cerca de 119 kB,
 com os mesmos alvos, fronteiras e originais preservados. Os 642 testes
 Python no contêiner passaram, com 15 ignorados. A execução real 173
 retomou o Markdown salvo com essa versão.
+
+A execução 173 recebeu a primeira resposta em 16min31s, com 89 fichas
+e 64 blocos. A validação encontrou uma ficha da página 122 com citação
+de relação da página 121 fora das origens declaradas. Interrompeu antes
+da segunda chamada. O total conservador passou a US$ 40,717402, dos
+quais US$ 17,178795 correspondem ao ciclo renovado.
+
+O replay confirmou um vínculo recíproco e localizável entre duas fichas.
+A correção mantém as origens, registra as relações no diagnóstico privado
+e encaminha as duas unidades para conferência na terceira chamada. Foram
+revalidadas 89 fichas e 1.169 evidências. A retomada local confere o
+diagnóstico, o orçamento, o modelo e o Markdown, reaproveita a primeira
+resposta e envia somente as duas chamadas restantes. A suíte Python
+registrou 653 aprovações e 15 testes ignorados. A execução 175 iniciou
+pela segunda análise, preservando a origem da primeira resposta.

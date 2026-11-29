@@ -759,8 +759,18 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
                 ledger_context = terra_budget.checkpoint_for(terra_submission) if use_terra else nullcontext()
                 with ledger_context as ledger:
                     budget = terra_budget.TerraBudget(ledger, terra_limit) if use_terra else None
+                    resume = None
+                    if use_terra and (reference := os.environ.get("ANVISA_TERRA_TEST_RESUME_DIAGNOSTIC", "").strip()):
+                        try:
+                            resume = diagnostics.load_first_analysis(reference, source_hash, context,
+                                                                     model=terra_budget.MODEL,
+                                                                     prompt_sha256=anvisa_v8.PROMPT_HASH,
+                                                                     budget_state=budget.state)
+                        except diagnostics.DiagnosticStorageError:
+                            raise HTTPException(status_code=409, detail="RETOMADA: primeira resposta incompatível.") from None
                     records, coverage = luna_v8.analyze(markdown, page_count, expected_hash, key, timeout,
-                                                       provider=provider, diagnostic_sink=writer, budget=budget)
+                                                       provider=provider, diagnostic_sink=writer, budget=budget,
+                                                       resume=resume)
             else:
                 records, coverage = anvisa_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                      diagnostic_sink=writer, checkpoint_store=checkpoint)

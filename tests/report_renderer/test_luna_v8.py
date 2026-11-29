@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
-from infra.report_renderer import anvisa_v8 as v, luna_v8 as luna, terra_budget, transport
+from infra.report_renderer import anvisa_v8 as v, diagnostics, luna_v8 as luna, terra_budget, transport
 from infra.report_renderer.app import app
 from tests.report_renderer.test_incremental import checkpoint, full_record, response as incremental_response, source
 
@@ -145,6 +145,62 @@ def test_terra_aplica_esforco_maximo_nas_duas_analises_densas_e_na_consolidacao(
     assert result.status_code == 200, result.text
     assert calls == [[1], [2], None]
     assert base64.b64decode(result.json()["report_pdf_base64"]).startswith(b"%PDF-")
+
+
+@pytest.mark.parametrize("changes,expected_status", [({}, 200), ({"provider": "openrouter"}, 409),
+                                                      ({"bloco": {}}, 422), ({"resposta_rejeitada": {}}, 422)])
+def test_terra_revalida_primeira_resposta_guardada_antes_da_segunda_chamada(
+    monkeypatch, diagnostics_root, changes, expected_status,
+):
+    markdown = source(2)
+    payload = _payload(markdown)
+    markers = list(v.PAGE.finditer(markdown))
+    pages = {1: markdown[markers[0].end():markers[1].start()], 2: markdown[markers[1].end():]}
+    frame, _ = luna._input(pages, [1], luna._window([1], len(pages)))
+    proof = {field: frame[field] for field in ("paginas_alvo", "paginas_enviadas", "markdown_documental")}
+    prior = payload["diagnostic_context"]
+    prior_metrics = {"prompt_tokens": 2000, "completion_tokens": 300, "total_tokens": 2300}
+    saved_budget = {"microdolares_comprometidos": 4400, "chamadas": 1}
+    reference = diagnostics.DiagnosticWriter(payload["markdown_sha256"], prior)({
+        "model": terra_budget.MODEL, "provider": "openai", "prompt_sha256": v.PROMPT_HASH,
+        "bloco": proof, "resposta_rejeitada": response([1]), "metricas_chamadas": [prior_metrics],
+        "orcamento_terra": saved_budget, **changes,
+    })
+    payload["diagnostic_context"] = dict(prior, attempt_number=2, execution_id="execucao-retomada")
+    with terra_budget.checkpoint_for(prior["submission_id"]) as ledger:
+        ledger.save(saved_budget)
+    calls = []
+
+    def open_request(request, *, timeout):
+        upstream = json.loads(request.data)
+        data = json.loads(upstream["input"][-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets is not None:
+            assert targets == [2]
+            result = response(targets)
+        else:
+            assert [part["paginas"][0]["pagina"] for part in data["partes"]] == [1, 2]
+            result = {"sintese": []}
+        return _mock_responses([{"type": "output_text", "text": json.dumps(result)}],
+                               model=terra_budget.MODEL, service_tier="default",
+                               usage={"input_tokens": 2000, "output_tokens": 300})
+
+    monkeypatch.setenv("ANVISA_TERRA_TEST_SUBMISSION", prior["submission_id"])
+    monkeypatch.setenv("ANVISA_TERRA_TEST_RESUME_DIAGNOSTIC", reference)
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=payload,
+                                                         headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == expected_status, result.text
+    assert calls == ([[2], None] if expected_status == 200 else [])
+    with terra_budget.checkpoint_for(prior["submission_id"]) as ledger:
+        assert ledger.load()["chamadas"] == (3 if expected_status == 200 else 1)
+    if expected_status == 200:
+        assert base64.b64decode(result.json()["report_pdf_base64"]).startswith(b"%PDF-")
+        report = result.json()["report_context"]["analysis_checkpoint"]
+        assert report["chamadas"] == len(report["metricas_chamadas"]) == 3
+        assert report["metricas_chamadas"][0] == prior_metrics and report["lotes_reutilizados"] == 1
+        assert report["retomada_primeira_analise"] == {"diagnostico": reference, "execucao": prior["execution_id"]}
 
 
 @pytest.mark.parametrize("committed,limit", [(29_000_000, None), (53_000_000, "53500000"), (31_000_000, None)])
@@ -1601,6 +1657,87 @@ def test_luna_reabre_inventario_revisado_apos_descarte_comprovado(monkeypatch, d
         path, = diagnostics_root.rglob("ANV8D-*.json")
         reason = "pagina_fora_do_registro" if case == "erro_no_complemento" else "ids_inventario_divergentes"
         assert json.loads(path.read_text())["falha"]["motivo"] == reason
+
+
+@pytest.mark.parametrize("case", ["valida", "sem_reciprocidade", "sem_prova_da_unidade", "vinculo_ambiguo",
+                                 "fora_de_relacoes", "sem_pagina_pendente", "malformada_na_terceira"])
+def test_luna_reabre_relacao_reciproca_somente_com_prova_nas_duas_unidades(monkeypatch, diagnostics_root, case):
+    calls = []
+    original = [full_record(2, "B"), full_record(3, "B")]
+    identifiers = [record["id"] for record in original]
+    evidence = [{"trecho_ref": {"inicio": f"P{page}-L3"}} for page in (2, 3)]
+
+    def records_and_blocks(*, completion):
+        records = [dict(record, relacoes=[{"tipo": "vinculo_documental", "id_evento": counterpart,
+                                          "evidencias": evidence}])
+                   for record, counterpart in zip(original, reversed(identifiers))]
+        if completion and case != "malformada_na_terceira":
+            for record in records:
+                record["paginas_origem"] = [2, 3]
+        blocks = [response([page], [record])["reconciliacao_anexos"][0]
+                  for page, record in zip((2, 3), records)]
+        for block, own_evidence in zip(blocks, evidence):
+            block["unidades_fonte"][0]["evidencias"] = [own_evidence]
+        return records, blocks
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == [5, 6, 7, 8]:
+            return response(targets)
+        if targets is None:
+            work, = data["pendencias"]
+            assert work["paginas_alvo"] == [2, 3]
+            first = data["partes"][0]
+            assert first["registros"] == []
+            assert [block["estado_revisao"] for block in first["reconciliacao_anexos"]] == [
+                "revisada", "pendente", "pendente", "revisada",
+            ]
+            records, blocks = records_and_blocks(completion=True)
+            supplement = dict(response([2, 3], records), parte=1, reconciliacao_anexos=blocks)
+            return {"complementos": [supplement],
+                    "sintese": [{"texto": "Ambas as unidades conferidas.", "ids_eventos": identifiers}]}
+
+        records, blocks = records_and_blocks(completion=False)
+        if case == "sem_reciprocidade":
+            records[0]["relacoes"][0]["id_evento"] = records[0]["id"]
+        if case == "sem_prova_da_unidade":
+            blocks[0]["unidades_fonte"][0]["evidencias"] = [{"trecho_ref": {"inicio": "P2-L2"}}]
+        if case == "vinculo_ambiguo":
+            blocks[0]["unidades_fonte"].append(dict(blocks[0]["unidades_fonte"][0]))
+        if case == "fora_de_relacoes":
+            records[0]["ato"] = dict(records[0]["ato"], evidencias=[evidence[1]])
+        result = response(targets, records)
+        if case != "sem_pagina_pendente":
+            result["paginas"][1]["estado"] = "pendente"
+        result["reconciliacao_anexos"] = [response([1])["reconciliacao_anexos"][0], *blocks,
+                                           response([4])["reconciliacao_anexos"][0]]
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(8)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    continues = case in {"valida", "malformada_na_terceira"}
+    assert calls == ([[1, 2, 3, 4], [5, 6, 7, 8], None] if continues else [[1, 2, 3, 4]])
+    diagnostics = [json.loads(path.read_text()) for path in diagnostics_root.rglob("ANV8D-*.json")]
+    if continues:
+        notices = [item for item in diagnostics if "relacoes_em_revisao" in item]
+        notice, = notices[0]["relacoes_em_revisao"]
+        assert notice["paginas"] == [2, 3] and notice["fichas"] == identifiers
+        assert len(notice["relacoes"]) == 2 and notice["relacoes"][0]["evidencias"] == evidence
+    if case != "valida":
+        assert result.status_code == 422 and "report_pdf_base64" not in result.json()
+        failure, = [item["falha"] for item in diagnostics if "falha" in item]
+        assert failure["motivo"] == "pagina_fora_do_registro"
+        return
+    assert result.status_code == 200, result.text
+    with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+        records = [json.loads(line) for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()]
+        assert [record["id"] for record in records] == identifiers
+        quotes = [{"pagina": page, "trecho_literal": f"Evento B{page}"} for page in (2, 3)]
+        assert all(record["relacoes"][0]["evidencias"] == quotes for record in records)
+        assert bundle.read("relatorio_anvisa_v8.pdf").startswith(b"%PDF-")
 
 
 def test_luna_resolve_pagina_e_citacao_por_referencia_na_ficha_e_no_inventario(monkeypatch):

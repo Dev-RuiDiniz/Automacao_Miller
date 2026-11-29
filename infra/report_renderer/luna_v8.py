@@ -934,15 +934,16 @@ def _draft_block_proof(block, pending, references):
     start, end = _draft_position(first, scope), _draft_position(last, scope)
     if start is None or end is None or start[0] != pages[0] or end[0] != pages[-1] or start > end:
         return None
-    verified_limits = {ref for ref in (first, last) if ref in references}
-    if (not verified_limits or any(not any(character.isalnum() for character in references[ref][2])
-                                   for ref in verified_limits)):
+    present_limits = {ref for ref in (first, last) if ref in references}
+    verified_limits = {ref for ref in present_limits if any(character.isalnum() for character in references[ref][2])}
+    if not verified_limits:
         return None
+    nontext_limits = present_limits - verified_limits
     own_fields = {key: value for key, value in block.items() if key != "unidades_fonte"}
     evidence = _draft_evidence(own_fields, scope, references)
     if evidence is None:
         return None
-    missing = evidence[1].union({first, last} - verified_limits)
+    missing = evidence[1].union({first, last} - present_limits)
     inverted = set()
     for unit in block["unidades_fonte"]:
         origins = unit.get("paginas_origem")
@@ -956,7 +957,20 @@ def _draft_block_proof(block, pending, references):
             return None
         missing.update(evidence[1])
         inverted.update(evidence[2])
-    return scope, missing, inverted
+    if nontext_limits:
+        if missing or inverted:
+            return None
+        reference, = nontext_limits
+        edge = "inicio" if reference == first else "fim"
+        if _corroborated_pending_limit(block, edge, references[reference], references, pending) is not None:
+            nontext_limits.clear()
+        else:
+            pending_units = {"unidades_fonte": [unit for unit in block["unidades_fonte"]
+                                               if unit.get("destino") == "pendente"]}
+            if ((start, end) not in _numbered_intervals(block.get("evidencias"), references)
+                    or not _unit_confirms_boundary(pending_units, edge, references, start, end)):
+                return None
+    return scope, missing, inverted, nontext_limits
 
 
 def _quarantine_pending_references(result, targets, sent, references):
@@ -981,13 +995,13 @@ def _quarantine_pending_references(result, targets, sent, references):
         proof = _draft_block_proof(block, pending, references)
         if proof is None:
             continue
-        scope, missing, inverted = proof
+        scope, missing, inverted, nontext_limits = proof
         if any(occurrences[identifier] != 1 or _draft_id_page(identifier) not in scope
                or len(by_id.get(identifier, [])) > 1 for identifier in ids):
             continue
         linked = [by_id[identifier][0] for identifier in ids if identifier in by_id]
         proofs = {i: _draft_record_proof(records[i], scope, references) for i in linked}
-        if missing or inverted:
+        if missing or inverted or nontext_limits:
             if any(value is None for value in proofs.values()):
                 continue
             dropped_blocks.add(index)
@@ -997,6 +1011,8 @@ def _quarantine_pending_references(result, targets, sent, references):
                       "referencias_nao_resolvidas": sorted(absent), "fichas_afetadas": len(linked)}
             if inverted:
                 notice["intervalos_invertidos"] = [{"inicio": first, "fim": last} for first, last in sorted(inverted)]
+            if nontext_limits:
+                notice["referencias_limite_sem_texto"] = sorted(nontext_limits)
             notices.append(notice)
         else:
             for record_index, proof in proofs.items():

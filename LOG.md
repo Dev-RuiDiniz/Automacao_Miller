@@ -7308,3 +7308,22 @@ O resultado inválido anterior não tinha comprovação e segue rejeitado.
 Os 186 testes focados e a suíte completa com 589 aprovações passaram.
 O renderizador ficou saudável e a execução real 149 começou pelo
 Markdown salvo após a checagem de acesso ao modelo.
+
+Na execução 149, as duas respostas chegaram inteiras. A primeira
+foi aceita, com 60.198 tokens de saída. A segunda devolveu 53.563
+tokens, mas citou uma linha sem texto no limite de um bloco pendente.
+A validação interrompeu a tentativa em 12min08s, antes de enviar a
+consolidação.
+
+A reprodução da segunda análise de 149 confirmou que o bloco inteiro
+já estava pendente e seu início tinha âncora textual válida. O limite
+sem texto não tinha outro trecho corroborado. Retirado o rascunho e
+seus vínculos exclusivos, a validação preservou 36 fichas, 12 blocos
+e 556 evidências. O bloco ficou entre os 25 alvos da segunda parte
+encaminhados à terceira chamada.
+
+A recuperação de limite já corroborado continua prioritária. Quando
+falta essa prova, o diagnóstico separa as referências físicas sem
+texto das linhas inexistentes. Os 195 testes focados e a suíte
+com 598 aprovações passaram. A execução real 151 começou pelo
+Markdown salvo após a checagem do renderizador e da API.

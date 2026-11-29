@@ -1175,7 +1175,9 @@ fica registrada no diagnóstico.
 Em um bloco inicial pendente, um separador sem texto pode ter como
 limite a linha textual anterior se o bloco e a unidade comprovarem o
 mesmo trecho e a fonte confirmar que entre eles só havia formatação.
-O bloco continua pendente.
+O bloco continua pendente. Se não houver prova para recuperar o limite
+textual, o rascunho pode ser separado sob os mesmos critérios de
+escopo pendente comprovado.
 
 Uma evidência pode atravessar linhas vazias quando o intervalo ainda contém
 texto documental. Se a lista de páginas de um bloco for omitida, o

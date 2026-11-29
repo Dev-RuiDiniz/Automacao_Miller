@@ -1281,15 +1281,114 @@ def _reopen_unverified_reciprocal_relations(result, raw, targets, sent, pages, r
     return notices
 
 
+def _exact_numbered_block_bounds(block, raw_block, references):
+    bounds = []
+    for edge in ("inicio", "fim"):
+        location = references.get(raw_block["limites"][edge])
+        if location is None or block["limites"][edge] != {"pagina": location[0], "trecho_literal": location[2]}:
+            return None
+        bounds.append(location[:2])
+    return tuple(bounds)
+
+
+def _expedient_relationship_draft(result, raw, index, record, pending, targets, sent, pages, references):
+    # A relação continua pendente. O expediente literal só comprova o recorte a reconferir.
+    raw_records = raw.get("registros")
+    if not isinstance(raw_records, list) or len(raw_records) != len(result["registros"]):
+        return None
+    raw_record = raw_records[index]
+    raw_relations = raw_record.get("relacoes") if isinstance(raw_record, dict) else None
+    if not isinstance(raw_relations, list) or len(raw_relations) != 1 or not isinstance(raw_relations[0], dict):
+        return None
+    relation = raw_relations[0]
+    if set(relation) != {"tipo", "evidencias"} or relation["tipo"] != "mesmo_expediente_em_outro_ato":
+        return None
+    evidence = relation["evidencias"]
+    if (not isinstance(evidence, list) or len(evidence) != 1 or not isinstance(evidence[0], dict)
+            or set(evidence[0]) != {"trecho_ref"}):
+        return None
+    (start, end), = _numbered_intervals(evidence, references)
+    page, external = _draft_id_page(record["id"]), start[0]
+    scope = {page, external}
+    if (page == external or end[0] != external or not scope <= pending or not scope <= set(targets)
+            or record.get("paginas_origem") != [page]):
+        return None
+    review = record.get("conferencia_integridade")
+    if not isinstance(review, dict) or review.get("estado") != "revisada" or review.get("pendencias") != []:
+        return None
+    inventory, raw_inventory = result.get("reconciliacao_anexos"), raw.get("reconciliacao_anexos")
+    link = _unique_inventory_link(inventory, record["id"])
+    if link is None or not isinstance(raw_inventory, list) or len(inventory) != len(raw_inventory):
+        return None
+    block_index, unit_index = link
+    block = inventory[block_index]
+    raw_units = raw_inventory[block_index].get("unidades_fonte")
+    if (block["paginas"] != [page] or block.get("estado_revisao") not in {"revisada", "pendente"}
+            or not isinstance(block.get("pendencias"), list) or not isinstance(raw_units, list)
+            or unit_index >= len(raw_units) or not isinstance(raw_units[unit_index], dict)):
+        return None
+    own_bounds = _exact_numbered_block_bounds(block, raw_inventory[block_index], references)
+    if own_bounds is None:
+        return None
+    left, right = own_bounds
+    own_intervals = [(a, z) for a, z in _numbered_intervals(raw_units[unit_index].get("evidencias"), references)
+                     if left <= a <= z <= right]
+    matching_units = []
+    for candidate, before in zip(inventory, raw_inventory):
+        if (not isinstance(candidate, dict) or not isinstance(before, dict) or external not in candidate["paginas"]
+                or not isinstance(before.get("unidades_fonte"), list)):
+            continue
+        bounds = _exact_numbered_block_bounds(candidate, before, references)
+        if bounds is None or not bounds[0] <= start <= end <= bounds[1]:
+            continue
+        for unit in before["unidades_fonte"]:
+            if isinstance(unit, dict) and any(bounds[0] <= a <= start <= end <= z <= bounds[1]
+                                              for a, z in _numbered_intervals(unit.get("evidencias"), references)):
+                matching_units.append(candidate)
+    if (len(matching_units) != 1 or matching_units[0]["paginas"] != [external]
+            or matching_units[0].get("estado_revisao") != "pendente"):
+        return None
+    own_lines = pages[page].splitlines(keepends=True)
+    external_text = "".join(pages[external].splitlines(keepends=True)[start[1] - 1:end[1]])
+    matches = set()
+    petitions = record.get("peticoes")
+    for petition in petitions if isinstance(petitions, list) else []:
+        fields = petition.get("expedientes") if isinstance(petition, dict) else None
+        for field in fields if isinstance(fields, list) else []:
+            value = field.get("valor") if isinstance(field, dict) else None
+            if (not isinstance(value, str) or not re.fullmatch(r"(?:[0-9]{10}|[0-9]{7}/[0-9]{2}-[0-9])", value)
+                    or field.get("estado") != "confirmado"):
+                continue
+            literal = re.compile(rf"(?<![\w./-]){re.escape(value)}(?![\w./-])")
+            if (literal.search(external_text)
+                    and any(literal.search("".join(own_lines[a[1] - 1:z[1]])) for a, z in own_intervals)
+                    and any(item.get("pagina") == page and isinstance(item.get("trecho_literal"), str)
+                            and literal.search(item["trecho_literal"]) for item in v._walk(field.get("evidencias")))):
+                matches.add(value)
+    if len(matches) != 1:
+        return None
+    reason = "Conferir na fonte a relação de expediente entre os atos."
+    draft = dict(record, relacoes=[], conferencia_integridade=dict(review, estado="pendente", pendencias=[reason]))
+    try:
+        v._validate_records([draft], targets, sent, pages, allow_pending_review=True)
+    except (v.StructureValidationError, v.EvidenceValidationError):
+        return None
+    block["estado_revisao"] = "pendente"
+    if reason not in block["pendencias"]:
+        block["pendencias"].append(reason)
+    return draft, {"paginas": sorted(scope), "fichas": [record["id"]], "relacoes": [relation]}
+
+
 def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
     rows, records = result.get("paginas"), result.get("registros")
     if not isinstance(rows, list) or not isinstance(records, list):
-        return
+        return []
     pending = _pending_pages(rows)
     target_set = set(targets)
     deferred_pages = set()
     discarded_outside = {}
     verified = []
+    notices = []
     for index, record in enumerate(records):
         identifier = record.get("id") if isinstance(record, dict) else None
         match = re.match(r"^ANV8-P([1-9][0-9]*)-", identifier) if isinstance(identifier, str) else None
@@ -1306,6 +1405,13 @@ def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
             except v.EvidenceValidationError as exc:
                 if page_id in pending:
                     if exc.diagnostic["motivo"] == "pagina_fora_do_registro":
+                        relationship = _expedient_relationship_draft(result, raw, index, record, pending, targets,
+                                                                    sent, pages, references)
+                        if relationship is not None:
+                            draft, notice = relationship
+                            verified.append(draft)
+                            notices.append(notice)
+                            continue
                         discarded_outside[identifier] = index
                     continue  # A fonte dessa ficha será conferida no complemento da página pendente.
                 if exc.diagnostic["motivo"] == "pagina_fora_do_registro":
@@ -1325,6 +1431,7 @@ def _discard_unverified_drafts(result, raw, targets, sent, pages, references):
         if (isinstance(row, dict) and type(row.get("pagina")) is int and row["pagina"] in deferred_pages
                 and row.get("estado") == "analisada"):
             row.update(estado="pendente", observacao="Conferir a página inicial da unidade pelas evidências.")
+    return notices
 
 
 def _validate_coverage(result, targets, sent, pages, *, allow_pending):
@@ -1359,9 +1466,9 @@ def _validate_part(result, targets, sent, pages, references, *, allow_pending=Fa
                               allow_pending=allow_pending)
     if allow_pending:
         notices = _reopen_unverified_reciprocal_relations(restored, result, targets, sent, pages, references)
+        notices.extend(_discard_unverified_drafts(restored, result, targets, sent, pages, references))
         if notices and review_notices is not None:
             review_notices["relacoes_em_revisao"] = notices
-        _discard_unverified_drafts(restored, result, targets, sent, pages, references)
     checked = _validate_coverage(restored, targets, sent, pages, allow_pending=allow_pending)
     for index, row in enumerate(checked[0]):
         if len(row["observacao"]) > OBSERVATION_LIMIT:
@@ -1402,7 +1509,7 @@ def _part(pages, targets, base, request, diagnose, *, resume=None):
     else:
         proof = {name: data[name] for name in ("paginas_alvo", "paginas_enviadas", "markdown_documental")}
         if resume["bloco"] != proof:
-            raise v.AnvisaError("VALIDAÇÃO: escopo salvo da primeira resposta diverge do Markdown atual.")
+            raise v.AnvisaError("VALIDAÇÃO: escopo salvo de uma resposta diverge do Markdown atual.")
         result = resume["resultado"]
     review_notices = {}
     try:
@@ -1746,9 +1853,11 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         raise v.AnvisaError("VALIDAÇÃO: o prompt instalado diverge do V8 aprovado.")
     model = terra_budget.MODEL if budget is not None else (OPENAI_MODEL if provider == "openai" else MODEL)
     deadline = time.monotonic() + timeout if timeout else None
-    metrics = [resume["metricas"]] if resume is not None else []
+    saved_analyses = resume or []
+    metrics = [item["metricas"] for item in saved_analyses]
     responses_received = len(metrics)
-    replay_info = {"diagnostico": resume["diagnostico"], "execucao": resume["execucao"]} if resume is not None else None
+    replay_info = {f"retomada_{name}_analise": {"diagnostico": item["diagnostico"], "execucao": item["execucao"]}
+                   for name, item in zip(("primeira", "segunda"), saved_analyses)}
 
     def request(messages, schema):
         nonlocal responses_received
@@ -1786,14 +1895,15 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
     def diagnose(details):
         if budget is not None:
             details = {"orcamento_terra": budget.state, **details}
-        if replay_info is not None:
-            details = {"retomada_primeira_analise": replay_info, **details}
+        if replay_info:
+            details = {**replay_info, **details}
         return diagnostic_sink({"model": model, "provider": provider, "prompt_sha256": v.PROMPT_HASH,
                                 "metricas_chamadas": metrics, **details})
 
     base = [{"role": "system", "content": text} for text in (prompt.decode(), ANALYSIS_INSTRUCTIONS, INSTRUCTIONS)]
     ranges = _analysis_ranges(pages)
-    parts = [_part(pages, targets, base, request, diagnose, resume=resume if index == 0 else None)
+    parts = [_part(pages, targets, base, request, diagnose,
+                   resume=saved_analyses[index] if index < len(saved_analyses) else None)
              for index, targets in enumerate(ranges)]
     parts, summary = _consolidate(parts, ranges, pages, base, request, diagnose)
     reviewed = [row for part in parts for row in part[0]]
@@ -1814,8 +1924,7 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         "ultimo_bloco_fechado": page_count, "eventos_abertos": [], "proximo_bloco": None,
         "pendencias_integridade": [], "evidencias_literais_conferidas": sum(part[3] for part in parts),
         "processamento_incremental": {"modo": "luna_analise_e_sintese" if budget is None else "terra_analise_e_sintese",
-                                      "chamadas": len(parts) + 1, "lotes_reutilizados": int(replay_info is not None),
-                                      "metricas_chamadas": metrics,
-                                      **({"retomada_primeira_analise": replay_info} if replay_info is not None else {}),
+                                      "chamadas": len(parts) + 1, "lotes_reutilizados": len(replay_info),
+                                      "metricas_chamadas": metrics, **replay_info,
                                       **({"orcamento_terra": budget.state} if budget is not None else {})},
     }

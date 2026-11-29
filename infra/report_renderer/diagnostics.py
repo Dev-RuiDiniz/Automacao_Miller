@@ -29,36 +29,53 @@ def diagnostic_context(value) -> dict:
     return dict(value)
 
 
-def load_first_analysis(reference, source_sha256, context, *, model, prompt_sha256, budget_state):
-    """Carrega a primeira resposta registrada antes de qualquer nova chamada."""
+def _read_analysis(reference, source_sha256, context, model, prompt_sha256):
     if (not re.fullmatch(r"ANV8D-[a-f0-9]{32}", reference)
             or not re.fullmatch(r"[a-f0-9]{64}", source_sha256)
             or context.get("attempt_number", 1) <= 1):
-        raise DiagnosticStorageError("Identificador de retomada inválido.")
+        raise ValueError
+    directory = DIAGNOSTICS_DIR / source_sha256
+    path, = directory.glob(f"tentativa-*/*/{reference}.json")
+    if path.stat().st_size > 16 * 1024 * 1024:
+        raise ValueError
+    saved = json.loads(path.read_bytes())
+    previous_context = diagnostic_context(saved["context"])
+    previous_attempt = previous_context["attempt_number"]
+    metrics = saved["metricas_chamadas"]
+    if (saved["schema_version"] != 1 or saved["diagnostic_id"] != reference or saved["run_id"] != path.parent.name
+            or saved["source_markdown_sha256"] != source_sha256 or saved["provider"] != "openai"
+            or saved["model"] != model or saved["prompt_sha256"] != prompt_sha256
+            or previous_context["submission_id"] != context["submission_id"]
+            or previous_attempt >= context["attempt_number"] or path.parent.parent.name != f"tentativa-{previous_attempt}"
+            or not isinstance(metrics, list) or len(metrics) not in {1, 2}
+            or any(not isinstance(item, dict) or any(type(item.get(key)) is not int or item[key] <= 0
+                   for key in ("prompt_tokens", "completion_tokens")) for item in metrics)
+            or not isinstance(saved["bloco"], dict) or not isinstance(saved["resposta_rejeitada"], dict)):
+        raise ValueError
+    return saved
+
+
+def load_analysis_replay(reference, source_sha256, context, *, model, prompt_sha256, budget_state):
+    """Carrega a sequência já cobrada das análises do mesmo protocolo."""
     try:
-        directory = DIAGNOSTICS_DIR / source_sha256
-        path, = directory.glob(f"tentativa-*/*/{reference}.json")
-        if path.stat().st_size > 16 * 1024 * 1024:
+        recent = _read_analysis(reference, source_sha256, context, model, prompt_sha256)
+        if recent["orcamento_terra"] != budget_state:
             raise ValueError
-        saved = json.loads(path.read_bytes())
-        previous_context = diagnostic_context(saved["context"])
-        previous_attempt = previous_context["attempt_number"]
-        metrics = saved["metricas_chamadas"]
-        if (saved["schema_version"] != 1 or saved["diagnostic_id"] != reference or saved["run_id"] != path.parent.name
-                or saved["source_markdown_sha256"] != source_sha256 or saved["provider"] != "openai"
-                or saved["model"] != model or saved["prompt_sha256"] != prompt_sha256
-                or saved["orcamento_terra"] != budget_state
-                or previous_context["submission_id"] != context["submission_id"]
-                or previous_attempt >= context["attempt_number"] or path.parent.parent.name != f"tentativa-{previous_attempt}"
-                or not isinstance(metrics, list) or len(metrics) != 1 or not isinstance(metrics[0], dict)
-                or any(type(metrics[0].get(key)) is not int or metrics[0][key] <= 0
-                       for key in ("prompt_tokens", "completion_tokens"))
-                or not isinstance(saved["bloco"], dict) or not isinstance(saved["resposta_rejeitada"], dict)):
-            raise ValueError
-        return {"bloco": saved["bloco"], "resultado": saved["resposta_rejeitada"], "metricas": metrics[0],
-                "diagnostico": reference, "execucao": previous_context["execution_id"]}
+        saved = [recent]
+        if len(recent["metricas_chamadas"]) == 2:
+            origin = recent["retomada_primeira_analise"]
+            first = _read_analysis(origin["diagnostico"], source_sha256, recent["context"], model, prompt_sha256)
+            first_budget = first["orcamento_terra"]
+            if (first["context"]["execution_id"] != origin["execucao"]
+                    or first["metricas_chamadas"] != recent["metricas_chamadas"][:1]
+                    or first_budget["chamadas"] + 1 != budget_state["chamadas"]
+                    or not 0 <= first_budget["microdolares_comprometidos"] <= budget_state["microdolares_comprometidos"]):
+                raise ValueError
+            saved.insert(0, first)
+        return [{"bloco": item["bloco"], "resultado": item["resposta_rejeitada"], "metricas": item["metricas_chamadas"][-1],
+                 "diagnostico": item["diagnostic_id"], "execucao": item["context"]["execution_id"]} for item in saved]
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
-        raise DiagnosticStorageError("Primeira resposta privada ausente, inválida ou incompatível.") from None
+        raise DiagnosticStorageError("Resposta privada ausente, inválida ou incompatível.") from None
 
 
 class DiagnosticWriter:

@@ -15,7 +15,8 @@ REF = "$evidencia"
 FIELD_REF = "$campo"
 SHARED_FIELDS = v.FIELDS | v.ARRAYS | {"campos_adicionais"}
 _DOCUMENTARY_ARRAY_FIELDS = {
-    "entidades": {"nome", "cnpj", "endereco", "municipio", "uf", "pais", "codigo_unidade", "autorizacao"},
+    "entidades": {"nome", "cnpj", "endereco", "municipio", "uf", "pais", "codigo_unidade",
+                  "autorizacao", "autorizacao_especial"},
     "peticoes": {"assunto", "motivo"},
     "apresentacoes": {"registro", "descricao", "validade"},
 }

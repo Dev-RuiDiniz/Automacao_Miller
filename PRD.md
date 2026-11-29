@@ -1292,10 +1292,10 @@ chamada e recalcula o compromisso pelo uso informado na modalidade
 Standard, usando tarifas conservadoras. Uma falha sem dados de consumo
 mantém a reserva. Se o saldo não cobrir outra chamada, a análise pausa
 antes do envio e aguarda decisão do responsável.
-Quando a primeira resposta completa estiver preservada no diagnóstico da
-tentativa anterior, o ensaio Terra pode revalidá-la contra o Markdown e
-retomar pela segunda análise. A retomada precisa apontar para aquele
-diagnóstico do mesmo protocolo e modelo e registrar a origem da resposta.
+Quando as respostas completas de análise estiverem preservadas e vinculadas
+pelos diagnósticos privados, o ensaio Terra pode revalidá-las contra o Markdown
+e retomar pela etapa seguinte. A retomada precisa apontar para o diagnóstico
+do mesmo protocolo e modelo e registrar a origem de cada resposta.
 
 ## Decisão de arquitetura híbrida — 2026-10-27
 

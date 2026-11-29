@@ -7545,3 +7545,17 @@ diagnóstico, o orçamento, o modelo e o Markdown, reaproveita a primeira
 resposta e envia somente as duas chamadas restantes. A suíte Python
 registrou 653 aprovações e 15 testes ignorados. A execução 175 iniciou
 pela segunda análise, preservando a origem da primeira resposta.
+
+A execução 175 recebeu a segunda resposta em 16min52s e parou na
+expansão de uma referência ao campo de autorização especial. O Terra
+devolveu 62 fichas e 115 blocos. A terceira chamada não foi enviada.
+O total comprometido ficou em US$ 42,421891, dos quais US$ 18,883284
+no ciclo renovado.
+
+A recuperação da segunda resposta restaurou o campo documental
+compartilhado e encaminhou três relações de expediente à terceira
+chamada com prova literal das unidades. A retomada passou a revalidar
+as duas respostas encadeadas, preservando 151 fichas, 2.287 evidências
+e 36 alvos de consolidação. A suíte Python registrou 662 aprovações e
+15 testes ignorados. A execução 177 iniciou diretamente pela terceira
+chamada, reaproveitando as análises reais das execuções 173 e 175.

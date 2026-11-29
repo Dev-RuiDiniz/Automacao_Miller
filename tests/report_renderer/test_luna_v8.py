@@ -147,26 +147,41 @@ def test_terra_aplica_esforco_maximo_nas_duas_analises_densas_e_na_consolidacao(
     assert base64.b64decode(result.json()["report_pdf_base64"]).startswith(b"%PDF-")
 
 
-@pytest.mark.parametrize("changes,expected_status", [({}, 200), ({"provider": "openrouter"}, 409),
-                                                      ({"bloco": {}}, 422), ({"resposta_rejeitada": {}}, 422)])
-def test_terra_revalida_primeira_resposta_guardada_antes_da_segunda_chamada(
-    monkeypatch, diagnostics_root, changes, expected_status,
+@pytest.mark.parametrize("reused,changes,expected_status", [
+    (1, {}, 200), (2, {}, 200), (1, {"provider": "openrouter"}, 409),
+    (1, {"bloco": {}}, 422), (1, {"resposta_rejeitada": {}}, 422),
+    (2, {"retomada_primeira_analise": {}}, 409), (2, {"bloco": {}}, 422),
+])
+def test_terra_revalida_respostas_guardadas_antes_da_proxima_chamada(
+    monkeypatch, diagnostics_root, reused, changes, expected_status,
 ):
     markdown = source(2)
     payload = _payload(markdown)
     markers = list(v.PAGE.finditer(markdown))
     pages = {1: markdown[markers[0].end():markers[1].start()], 2: markdown[markers[1].end():]}
-    frame, _ = luna._input(pages, [1], luna._window([1], len(pages)))
-    proof = {field: frame[field] for field in ("paginas_alvo", "paginas_enviadas", "markdown_documental")}
+    def frame_for(number):
+        frame, _ = luna._input(pages, [number], luna._window([number], len(pages)))
+        return {field: frame[field] for field in ("paginas_alvo", "paginas_enviadas", "markdown_documental")}
+
     prior = payload["diagnostic_context"]
     prior_metrics = {"prompt_tokens": 2000, "completion_tokens": 300, "total_tokens": 2300}
     saved_budget = {"microdolares_comprometidos": 4400, "chamadas": 1}
-    reference = diagnostics.DiagnosticWriter(payload["markdown_sha256"], prior)({
+    initial = diagnostics.DiagnosticWriter(payload["markdown_sha256"], prior)({
         "model": terra_budget.MODEL, "provider": "openai", "prompt_sha256": v.PROMPT_HASH,
-        "bloco": proof, "resposta_rejeitada": response([1]), "metricas_chamadas": [prior_metrics],
-        "orcamento_terra": saved_budget, **changes,
+        "bloco": frame_for(1), "resposta_rejeitada": response([1]), "metricas_chamadas": [prior_metrics],
+        "orcamento_terra": saved_budget, **(changes if reused == 1 else {}),
     })
-    payload["diagnostic_context"] = dict(prior, attempt_number=2, execution_id="execucao-retomada")
+    reference = initial
+    if reused == 2:
+        second_context = dict(prior, attempt_number=2, execution_id="execucao-parte-dois")
+        saved_budget = {"microdolares_comprometidos": 8800, "chamadas": 2}
+        reference = diagnostics.DiagnosticWriter(payload["markdown_sha256"], second_context)({
+            "model": terra_budget.MODEL, "provider": "openai", "prompt_sha256": v.PROMPT_HASH,
+            "bloco": frame_for(2), "resposta_rejeitada": response([2]), "metricas_chamadas": [prior_metrics, prior_metrics],
+            "orcamento_terra": saved_budget,
+            "retomada_primeira_analise": {"diagnostico": initial, "execucao": prior["execution_id"]}, **changes,
+        })
+    payload["diagnostic_context"] = dict(prior, attempt_number=reused + 1, execution_id="execucao-retomada")
     with terra_budget.checkpoint_for(prior["submission_id"]) as ledger:
         ledger.save(saved_budget)
     calls = []
@@ -192,15 +207,17 @@ def test_terra_revalida_primeira_resposta_guardada_antes_da_segunda_chamada(
     result = _client(monkeypatch, provider="openai").post("/v1/analyze-anvisa-v8", json=payload,
                                                          headers={"X-Internal-Token": "token-sintetico"})
     assert result.status_code == expected_status, result.text
-    assert calls == ([[2], None] if expected_status == 200 else [])
+    assert calls == ([[2], None][reused - 1:] if expected_status == 200 else [])
     with terra_budget.checkpoint_for(prior["submission_id"]) as ledger:
-        assert ledger.load()["chamadas"] == (3 if expected_status == 200 else 1)
+        assert ledger.load()["chamadas"] == (3 if expected_status == 200 else reused)
     if expected_status == 200:
         assert base64.b64decode(result.json()["report_pdf_base64"]).startswith(b"%PDF-")
         report = result.json()["report_context"]["analysis_checkpoint"]
         assert report["chamadas"] == len(report["metricas_chamadas"]) == 3
-        assert report["metricas_chamadas"][0] == prior_metrics and report["lotes_reutilizados"] == 1
-        assert report["retomada_primeira_analise"] == {"diagnostico": reference, "execucao": prior["execution_id"]}
+        assert report["metricas_chamadas"][:reused] == [prior_metrics] * reused and report["lotes_reutilizados"] == reused
+        assert report["retomada_primeira_analise"] == {"diagnostico": initial, "execucao": prior["execution_id"]}
+        if reused == 2:
+            assert report["retomada_segunda_analise"] == {"diagnostico": reference, "execucao": "execucao-parte-dois"}
 
 
 @pytest.mark.parametrize("committed,limit", [(29_000_000, None), (53_000_000, "53500000"), (31_000_000, None)])
@@ -660,10 +677,11 @@ def test_luna_expande_campos_compartilhados_conforme_a_etapa(monkeypatch, diagno
             used_alias = alias.lower() if case == "alias_grafia_diferente" else alias
             entity_field = "evidencias" if case == "alias_campo_aninhado_proibido" else "cnpj"
             additional_field = "evidencias" if case == "alias_campo_adicional_proibido" else "valor_anterior"
-            expanded.append(dict(record, entidades=[{entity_field: field, "nome": field}],
+            expanded.append(dict(record, entidades=[{entity_field: field, "nome": field, "autorizacao_especial": field}],
                                  apresentacoes=[{"registro": field}], campos_adicionais={additional_field: field}))
             record["relacoes"] = {"$campo": "ListaVazia"}
-            record["entidades"] = [{entity_field: {"$campo": used_alias}, "nome": {"$campo": used_alias}}]
+            record["entidades"] = [{entity_field: {"$campo": used_alias}, "nome": {"$campo": used_alias},
+                                     "autorizacao_especial": {"$campo": used_alias}}]
             record["apresentacoes"] = [{"registro": {"$campo": used_alias}}]
             record["campos_adicionais"] = {additional_field: {"$campo": used_alias}}
             if case == "alias_trecho_nao_literal":
@@ -1737,6 +1755,79 @@ def test_luna_reabre_relacao_reciproca_somente_com_prova_nas_duas_unidades(monke
         assert [record["id"] for record in records] == identifiers
         quotes = [{"pagina": page, "trecho_literal": f"Evento B{page}"} for page in (2, 3)]
         assert all(record["relacoes"][0]["evidencias"] == quotes for record in records)
+        assert bundle.read("relatorio_anvisa_v8.pdf").startswith(b"%PDF-")
+
+
+@pytest.mark.parametrize("case", ["valida", "unidades_externas_ambiguas", "contraparte_nao_pendente",
+                                 "expediente_divergente", "intervalo_fora_da_unidade", "erro_na_terceira"])
+def test_luna_reabre_relacao_de_expediente_com_ambas_as_unidades_comprovadas(monkeypatch, diagnostics_root, case):
+    calls = []
+    expediente = "1234567890"
+    externo = "1234567891" if case == "expediente_divergente" else expediente
+    text = source(8).replace("Evento C2", "Evento A2")
+    text = text.replace("Evento B2", f"Evento B2 expediente {expediente}").replace("Evento B3", f"Evento B3 expediente {externo}")
+    own_ref = {"trecho_ref": {"inicio": "P2-L3"}}
+    external_ref = {"trecho_ref": {"inicio": "P3-L3"}}
+    valid_flow = case in {"valida", "erro_na_terceira"}
+
+    def records_and_units(*, completion=False):
+        record = full_record(2, "B")
+        record["peticoes"] = [{"expedientes": [{"estado": "confirmado", "valor": expediente, "evidencias": [own_ref]}]}]
+        record["relacoes"] = [{"tipo": "mesmo_expediente_em_outro_ato", "evidencias": [external_ref]}]
+        if completion and case != "erro_na_terceira":
+            record["paginas_origem"] = [2, 3]
+        own = response([2], [record])["reconciliacao_anexos"][0]
+        own["unidades_fonte"][0]["evidencias"] = [own_ref]
+        other = response([3])["reconciliacao_anexos"][0]
+        bounds = {"trecho_ref": {"inicio": "P3-L2", "fim": "P3-L4" if case != "intervalo_fora_da_unidade" else "P3-L2"}}
+        other["unidades_fonte"][0]["evidencias"] = [bounds]
+        if not completion and case != "contraparte_nao_pendente":
+            other.update(estado_revisao="pendente", pendencias=["Conferir a unidade externa."])
+        if case == "unidades_externas_ambiguas":
+            other["unidades_fonte"].append(dict(other["unidades_fonte"][0]))
+        return record, own, other
+
+    def request(messages, *_, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets == [5, 6, 7, 8]:
+            return response(targets)
+        if targets is None:
+            work, = data["pendencias"]
+            assert work["paginas_alvo"] == [2, 3] and data["partes"][0]["registros"] == []
+            assert data["partes"][0]["reconciliacao_anexos"][1]["estado_revisao"] == "pendente"
+            record, own, other = records_and_units(completion=True)
+            supplement = dict(response([2, 3], [record]), parte=1, reconciliacao_anexos=[own, other])
+            return {"complementos": [supplement],
+                    "sintese": [{"texto": "Expediente conferido na fonte.", "ids_eventos": [record["id"]]}]}
+        record, own, other = records_and_units()
+        result = response(targets, [record])
+        result["paginas"][1]["estado"] = "pendente"
+        if case != "contraparte_nao_pendente":
+            result["paginas"][2]["estado"] = "pendente"
+        result["reconciliacao_anexos"] = [response([1])["reconciliacao_anexos"][0], own, other,
+                                           response([4])["reconciliacao_anexos"][0]]
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(text),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    assert calls == ([[1, 2, 3, 4], [5, 6, 7, 8], None] if valid_flow else [[1, 2, 3, 4]])
+    diagnostics = [json.loads(path.read_text()) for path in diagnostics_root.rglob("ANV8D-*.json")]
+    if valid_flow:
+        notices = [item for item in diagnostics if "relacoes_em_revisao" in item]
+        notice, = notices[0]["relacoes_em_revisao"]
+        assert notice["paginas"] == [2, 3] and notice["relacoes"][0]["evidencias"] == [external_ref]
+    if case != "valida":
+        assert result.status_code == 422 and "report_pdf_base64" not in result.json()
+        failure, = [item["falha"] for item in diagnostics if "falha" in item]
+        assert failure["motivo"] == ("pagina_fora_do_registro" if valid_flow else "ids_inventario_divergentes")
+        return
+    assert result.status_code == 200, result.text
+    with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+        record = json.loads(bundle.read("dados_anvisa_v8.jsonl"))
+        assert record["relacoes"][0]["evidencias"] == [{"pagina": 3, "trecho_literal": f"Evento B3 expediente {expediente}"}]
         assert bundle.read("relatorio_anvisa_v8.pdf").startswith(b"%PDF-")
 
 

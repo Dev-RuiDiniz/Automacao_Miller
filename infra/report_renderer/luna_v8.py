@@ -44,9 +44,12 @@ no texto e podem fundamentar evidências. Declare a cobertura em ordem somente
 para paginas_alvo e atribua cada ficha à página-alvo de início da unidade.
 Use IDs no formato ANV8-P<numero>-<sufixo>, únicos nesta faixa.
 A página que consta no ID deve estar na lista paginas_origem da ficha.
-Leia integralmente as páginas-alvo, inclusive exclusões. Se houver uma lacuna
-técnica, mantenha as páginas afetadas como pendentes e devolva as fichas e o
-inventário que conseguiu conferir. A consolidação tratará as pendências.
+Leia integralmente todas as páginas-alvo desta chamada, inclusive exclusões.
+Conclua as verificações que a fonte enviada permite. Não delegue à consolidação
+a revisão que pode fazer agora. Registre divergências e ausências documentais
+como ressalvas sustentadas pela fonte. Se uma lacuna técnica impedir a revisão,
+mantenha só as páginas afetadas como pendentes, indique o impedimento específico
+e devolva as fichas e o inventário já conferidos.
 Resolva as unidades na ordem do Markdown, incluindo as continuações nas
 páginas de contexto. Confira o inventário de cada bloco durante a leitura
 e use o menor intervalo numerado suficiente para comprovar cada unidade.
@@ -62,8 +65,9 @@ Use letras sem acento, dígitos e hífens nos sufixos dos IDs de ficha.
 Preencha justificativa_destino e todos os campos obrigatórios nas fichas completas.
 Inclua em paginas_origem todas as páginas usadas como evidência da ficha, inclusive
 as de contexto quando um cabeçalho, ato ou decisão anterior sustentar a unidade.
-Confirme na fonte que o cabeçalho se aplica à unidade. Se houver dúvida, indique
-a pendência. Mantenha a página de início da unidade no ID.
+Confirme na fonte que o cabeçalho se aplica à unidade. Preserve divergências
+verificadas como ressalvas e só atribua o cabeçalho quando houver evidência.
+Mantenha a página de início da unidade no ID.
 Confira cada ocorrência indicada no índice e também procure atos sem processo identificado.
 Em indice_ocorrencias_literais, as chaves são páginas. Cada linha do índice
 começa pelo número da linha seguido pelos identificadores encontrados nela.
@@ -96,8 +100,8 @@ O sistema recupera a citação literal por página. Use esse formato em todas
 as evidências, inclusive listas e anexos.
 Se fichas repetirem um campo integral idêntico, inclusive valor, estado e
 localizadores, declare-o uma vez em campos_compartilhados e use {"$campo":"C1"}
-como o valor inteiro do campo. C1, C2 e outros IDs são locais ao objeto de
-resposta desta faixa ou complemento. Use isso em ato, dispositivo, decisao,
+como o valor inteiro do campo. Use C1, C2 e outros IDs numéricos positivos
+locais ao objeto de resposta desta faixa ou complemento. Use isso em ato, dispositivo, decisao,
 objeto, composicao, entidades, processos, peticoes, apresentacoes, ressalvas,
 relacoes e campos_adicionais. Mantenha diferenças e campos únicos em sua forma
 integral. Não encadeie referências, misture-as com outros atributos ou omita
@@ -135,11 +139,16 @@ O sistema já preserva os blocos listados e suas fichas. Use intervalos numerado
 distintos nos blocos do complemento, sem repetir as linhas desses blocos preservados.
 Referencie no novo inventário os IDs das fichas já revisadas que lhe pertencem.
 Use as referências numeradas da fonte para os limites. Reconcilie todas as
-unidades, inclusive exclusões. Só marque
-páginas e blocos como revisados após conferir integralmente a fonte.
-No mesmo JSON, escreva a síntese combinando as partes e os complementos. Use os IDs
-das fichas incluídas ou pendentes que sustentam cada item. Preserve divergências e
-limitações documentais. Se não houver fichas nesses destinos, use uma síntese vazia.
+unidades, inclusive exclusões. Páginas e blocos só podem ser declarados como
+analisados e revisados após conferir integralmente a fonte. Preserve as
+divergências e ausências documentais como ressalvas verificáveis. Se uma lacuna
+técnica impedir a conclusão, informe impedimentos com o número da parte, as
+páginas-alvo afetadas e o motivo concreto. Nesse caso devolva complementos e
+sintese como listas vazias. O sistema mantém o diagnóstico e bloqueia o PDF.
+Com a revisão concluída, escreva no mesmo JSON a síntese das partes e dos
+complementos. Use os IDs das fichas incluídas ou pendentes que sustentam cada item.
+Preserve divergências e limitações documentais. Se não houver fichas nesses
+destinos, use uma síntese vazia.
 """
 
 
@@ -152,7 +161,7 @@ def _array(items):
     return {"type": "array", "items": items}
 
 
-def output_schema():
+def output_schema(*, allow_pending=True):
     text = {"type": "string"}
     nonempty = {"type": "string", "minLength": 1}
     integer = {"type": "integer"}
@@ -163,7 +172,10 @@ def output_schema():
     evidence["additionalProperties"] = False
     field = _object({"estado": {"enum": sorted(v.STATES - {"limitacao_conversao", "falha_recuperacao"})},
                      "valor": {"type": ["string", "null"]}, "evidencias": _array(evidence)})
-    review = _object({"estado": {"enum": ["revisada", "pendente"]}, "pendencias": _array(nonempty)})
+    review_states = ["revisada", "pendente"] if allow_pending else ["revisada"]
+    page_states = ["analisada", "pendente"] if allow_pending else ["analisada"]
+    technical_pending = {} if allow_pending else {"maxItems": 0}
+    review = _object({"estado": {"enum": review_states}, "pendencias": {**_array(nonempty), **technical_pending}})
     common = {"id": nonempty, "categoria": nonempty, "paginas_origem": _array(integer)}
     full = _object({
         **common, "destino": {"enum": ["incluido", "pendente"]}, "justificativa_destino": nonempty,
@@ -185,11 +197,11 @@ def output_schema():
     unit["properties"]["evidencias"] = _array(evidence)
     limits = _object({"inicio": reference, "fim": reference})
     limits["additionalProperties"] = False
-    inventory = _object({"estado_revisao": {"enum": ["revisada", "pendente"]},
-                         "unidades_fonte": _array(unit), "pendencias": _array(text),
+    inventory = _object({"estado_revisao": {"enum": review_states},
+                         "unidades_fonte": _array(unit), "pendencias": {**_array(text), **technical_pending},
                          "paginas": {**_array(integer), "minItems": 1}, "limites": limits})
     inventory["properties"]["evidencias"] = _array(evidence)
-    page = _object({"pagina": integer, "estado": {"enum": ["analisada", "pendente"]},
+    page = _object({"pagina": integer, "estado": {"enum": page_states},
                     "observacao": {**nonempty, "maxLength": OBSERVATION_LIMIT}})
     return _object({"paginas": _array(page), "registros": _array({"anyOf": [full, compact]}),
                     "reconciliacao_anexos": _array(inventory),
@@ -1227,9 +1239,9 @@ def _validate_part(result, targets, sent, pages, references, *, allow_pending=Fa
     return checked
 
 
-def _expand_shared_fields(result, pages, sent, *, allow_initial_variants=False):
+def _expand_shared_fields(result, pages, sent, *, allow_opaque_ids=False):
     if "campos_compartilhados" in result or any(transport.FIELD_REF in item for item in v._walk(result)):
-        return transport.expand_fields(result, pages, sent, allow_initial_variants=allow_initial_variants)
+        return transport.expand_fields(result, pages, sent, allow_opaque_ids=allow_opaque_ids, allow_nested_fields=True)
     return result
 
 
@@ -1268,7 +1280,7 @@ def _part(pages, targets, base, request, diagnose):
         result, ignored = _ignore_unused_shared_metadata(result)
         if ignored:
             review_notices["campos_compartilhados_ignorados"] = {"motivo": "id_nao_canonico_sem_uso", "quantidade": ignored}
-        result = _expand_shared_fields(result, pages, sent, allow_initial_variants=True)
+        result = _expand_shared_fields(result, pages, sent, allow_opaque_ids=True)
         result, notices = _quarantine_pending_references(result, targets, sent, references)
         if notices:
             review_notices["rascunhos_rejeitados"] = notices
@@ -1466,6 +1478,26 @@ def _eligible_records(parts):
             if record["destino"] in {"incluido", "pendente"}}
 
 
+def _check_completion_impediments(result, work):
+    impediments = result.get("impedimentos", [])
+    if impediments == []:
+        return
+    expected = "Parte e páginas-alvo afetadas com motivo técnico concreto, sem complementos ou síntese parcial."
+    if not isinstance(impediments, list) or result.get("complementos") != [] or result.get("sintese") != []:
+        raise v.StructureValidationError("impedimentos_invalidos", "/impedimentos", impediments, expected)
+    for index, item in enumerate(impediments):
+        number = item.get("parte") if isinstance(item, dict) else None
+        allowed = work[number].source["paginas_alvo"] if type(number) is int and number in work else []
+        targets = item.get("paginas") if isinstance(item, dict) else None
+        reason = item.get("motivo") if isinstance(item, dict) else None
+        if (not isinstance(targets, list) or not targets or any(type(page) is not int or page not in allowed for page in targets)
+                or len(set(targets)) != len(targets) or not isinstance(reason, str)
+                or not reason.strip() or len(reason) > OBSERVATION_LIMIT):
+            raise v.StructureValidationError("impedimentos_invalidos", f"/impedimentos/{index}", item, expected)
+    raise v.StructureValidationError("consolidacao_pendente", "/impedimentos", impediments,
+                                     "Revisão integral, inventário e cobertura concluídos para entregar o PDF.")
+
+
 def _apply_completions(parts, ranges, pages, work, result):
     supplements = result.get("complementos")
     root_part = result.get("parte")
@@ -1515,17 +1547,23 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
         schema = _summary_schema(int(bool(eligible)), SUMMARY_ITEMS if eligible else 0)
         messages = [{"role": "system", "content": SUMMARY_INSTRUCTIONS}]
         if work:
-            supplement = output_schema()
+            supplement = output_schema(allow_pending=False)
             supplement["properties"]["parte"] = {"type": "integer", "enum": list(work)}
             supplement["required"].append("parte")
             schema = _summary_schema(0, SUMMARY_ITEMS)
             schema["properties"]["complementos"] = _array(supplement)
+            schema["properties"]["impedimentos"] = _array(_object({
+                "parte": {"type": "integer", "enum": list(work)},
+                "paginas": {**_array({"type": "integer"}), "minItems": 1},
+                "motivo": {"type": "string", "minLength": 1, "maxLength": OBSERVATION_LIMIT},
+            }))
             schema["required"].append("complementos")
             data["pendencias"] = [completion.source for completion in work.values()]
             messages = [base[0], base[-1], {"role": "system", "content": COMPLETION_INSTRUCTIONS}]
         result = request([*messages, {"role": "user", "content": v._json(data).decode()}], schema)
         aliases = {}
         if work:
+            _check_completion_impediments(result, work)
             parts, aliases = _apply_completions(parts, ranges, pages, work, result)
         eligible = _eligible_records(parts)
         min_items = int(bool(eligible))

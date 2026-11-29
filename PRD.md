@@ -1243,8 +1243,13 @@ pendentes e cada vínculo e trecho podem ser comprovados em uma única unidade.
 Os IDs seguem reservados para a conferência na terceira chamada.
 
 A cobertura integral e os complementos passam pela validação antes da geração
-do PDF. Lacunas técnicas remanescentes interrompem a tentativa. A síntese
-cita IDs de fichas incluídas ou pendentes e integra o PDF único e o relatório Markdown.
+do PDF. Cada análise conclui as verificações permitidas pelo Markdown enviado
+e preserva divergências e ausências documentais como ressalvas fundamentadas.
+Se a terceira chamada tiver complementos, o contrato exige que a cobertura e
+o inventário retornem concluídos. Uma lacuna técnica remanescente pode ser
+informada com parte, páginas e motivo no diagnóstico e interrompe a tentativa.
+A síntese cita IDs de fichas incluídas ou pendentes e integra o PDF único e o
+relatório Markdown.
 As fichas e evidências validadas permanecem no relatório e no pacote de
 verificação. A conferência dos IDs confirma o vínculo com as fichas, e a
 interpretação permanece sujeita à conferência humana.

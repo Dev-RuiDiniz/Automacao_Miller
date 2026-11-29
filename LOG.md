@@ -7428,3 +7428,20 @@ replay da resposta 161 descartou seis entradas e preservou 42 fichas,
 30 blocos e 508 evidências. A suíte Python no contêiner registrou 624
 aprovações e 15 testes ignorados. O renderizador atualizado retomou o
 Markdown salvo pela execução real 163.
+
+A execução 163 recebeu as três respostas do Terra em 23min22s.
+As duas análises passaram. A consolidação usou valores documentais
+compartilhados dentro dos complementos, em campos que o decodificador
+da terceira chamada ainda rejeitava. O replay mostrou também 37
+páginas com pendência declarada pela própria resposta. O resultado
+ficou sem PDF e o total comprometido passou a US$ 17,872541.
+
+A terceira chamada passou a restaurar campos documentais definidos no
+próprio complemento. O esquema de fechamento exige páginas e inventário
+concluídos ou um impedimento explícito, que bloqueia o relatório.
+As análises foram orientadas a concluir o que a fonte permite e a
+registrar divergências verificadas como ressalvas. O replay com o
+Markdown íntegro confirmou que as 37 páginas pendentes estavam no
+contexto enviado. Os 631 testes Python aprovados incluíram o PDF
+sintético e o bloqueio por impedimento. O teste real foi retomado pela
+execução 165.

@@ -511,7 +511,8 @@ def test_luna_expande_campos_iguais_da_propria_resposta_sem_perder_fatos(monkeyp
     ("peticao_campo_proibido", "referencia_campo_invalida"),
     ("peticao_objeto_em_vez_de_lista", "referencia_campo_invalida"),
     ("id_zero_complemento", "campo_compartilhado_invalido"),
-    ("peticao_complemento", "referencia_campo_invalida"),
+    ("peticao_complemento", None),
+    ("peticao_campo_proibido_complemento", "referencia_campo_invalida"),
     ("alias_alfanumerico", None),
     ("alias_alfanumerico_complemento", "campo_compartilhado_invalido"),
     ("alias_longo", "campo_compartilhado_invalido"),
@@ -520,7 +521,7 @@ def test_luna_expande_campos_iguais_da_propria_resposta_sem_perder_fatos(monkeyp
     ("alias_campo_adicional_proibido", "referencia_campo_invalida"),
     ("alias_trecho_nao_literal", "trecho_nao_localizado"),
 ])
-def test_luna_expande_variantes_de_campos_compartilhados_so_nas_analises(monkeypatch, diagnostics_root, case, reason):
+def test_luna_expande_campos_compartilhados_conforme_a_etapa(monkeypatch, diagnostics_root, case, reason):
     calls = []
     expanded = []
 
@@ -549,7 +550,7 @@ def test_luna_expande_variantes_de_campos_compartilhados_so_nas_analises(monkeyp
         if case != "id_zero_complemento":
             petition = {"assunto": {"$campo": "C1"}, "motivo": {"$campo": "C1"}}
             record["peticoes"] = {"0": petition} if case == "peticao_objeto_em_vez_de_lista" else [petition]
-            if case == "peticao_campo_proibido":
+            if case in {"peticao_campo_proibido", "peticao_campo_proibido_complemento"}:
                 petition["evidencias"] = {"$campo": "C1"}
             if case == "peticao_valor_incompleto":
                 pool["C1"] = {"estado": "nao_localizado", "valor": None}
@@ -564,7 +565,9 @@ def test_luna_expande_variantes_de_campos_compartilhados_so_nas_analises(monkeyp
         if targets == [3, 4]:
             return {"contexto_necessario": targets} if case.endswith("_complemento") else response(targets)
         if case.endswith("_complemento"):
-            return {"complementos": [dict(compact([3, 4]), parte=2)], "sintese": []}
+            supplement = dict(compact([3, 4]), parte=2)
+            return {"complementos": [supplement],
+                    "sintese": [{"texto": "Petição conferida.", "ids_eventos": [expanded[0]["id"]]}]}
         assert data["partes"][0]["registros"] == expanded
         return {"sintese": [{"texto": "Petição conferida.", "ids_eventos": [expanded[0]["id"]]}]}
 
@@ -575,6 +578,8 @@ def test_luna_expande_variantes_de_campos_compartilhados_so_nas_analises(monkeyp
     if reason is None:
         assert result.status_code == 200, result.text
         assert base64.b64decode(result.json()["report_pdf_base64"]).startswith(b"%PDF-")
+        with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+            assert [json.loads(line) for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()] == expanded
     else:
         assert result.status_code == 422, result.text
         path, = diagnostics_root.rglob("ANV8D-*.json")
@@ -1855,6 +1860,68 @@ def test_luna_consolida_pedido_de_pagina_de_contexto_ja_enviada(monkeypatch, pen
         coverage = json.loads(bundle.read("cobertura_anvisa_v8.json"))
         assert [row["pagina"] for row in coverage["paginas"] if row["estado"] == "analisada"] == list(range(1, 9))
         assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
+
+
+@pytest.mark.parametrize(("case", "reason"), [
+    ("revisao_integral", None),
+    ("referencia_de_outro_complemento", "referencia_campo_invalida"),
+    ("pagina_pendente", "cobertura_pagina_invalida"),
+    ("impedimento_tecnico", "consolidacao_pendente"),
+    ("impedimento_fora_da_parte", "impedimentos_invalidos"),
+    ("impedimento_com_sintese", "impedimentos_invalidos"),
+])
+def test_luna_consolidacao_exige_fechamento_ou_impedimento_e_isola_complementos(monkeypatch, diagnostics_root, case, reason):
+    calls = []
+    expanded = []
+
+    def request(messages, *_, schema, **_options):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets is not None:
+            assert schema["properties"]["paginas"]["items"]["properties"]["estado"]["enum"] == ["analisada", "pendente"]
+            return {"contexto_necessario": targets}
+        props = schema["properties"]
+        supplement = props["complementos"]["items"]["properties"]
+        assert supplement["paginas"]["items"]["properties"]["estado"]["enum"] == ["analisada"]
+        inventory = supplement["reconciliacao_anexos"]["items"]["properties"]
+        review = supplement["registros"]["items"]["anyOf"][0]["properties"]["conferencia_integridade"]["properties"]
+        assert inventory["estado_revisao"]["enum"] == review["estado"]["enum"] == ["revisada"]
+        assert inventory["pendencias"]["maxItems"] == review["pendencias"]["maxItems"] == 0
+        assert props["impedimentos"]["items"]["required"] == ["parte", "paginas", "motivo"]
+        if case.startswith("impedimento_"):
+            page = 3 if case == "impedimento_fora_da_parte" else 1
+            summary = [{"texto": "Síntese parcial indevida."}] if case == "impedimento_com_sintese" else []
+            return {"impedimentos": [{"parte": 1, "paginas": [page], "motivo": "Fim da unidade ausente na fonte enviada."}],
+                    "complementos": [], "sintese": summary}
+        complements = []
+        for pending in data["pendencias"]:
+            number, pages = pending["parte"], pending["paginas_alvo"]
+            record = full_record(pages[0], "A")
+            field = record["ato"]
+            expanded.append(dict(record, peticoes=[{"motivo": field}]))
+            record["peticoes"] = [{"motivo": {"$campo": "C1"}}]
+            local_key = "C2" if case == "referencia_de_outro_complemento" and number == 2 else "C1"
+            complements.append(dict(response(pages, [record]), parte=number, campos_compartilhados={local_key: field}))
+        if case == "pagina_pendente":
+            complements[0]["paginas"][0]["estado"] = "pendente"
+        return {"complementos": complements,
+                "sintese": [{"texto": "Petições conferidas.", "ids_eventos": [record["id"] for record in expanded]}]}
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
+                                      headers={"X-Internal-Token": "token-sintetico"})
+    assert calls == [[1, 2], [3, 4], None]
+    if reason is None:
+        assert result.status_code == 200, result.text
+        with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+            assert [json.loads(line) for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()] == expanded
+            assert bundle.read("relatorio_anvisa_v8.pdf").startswith(b"%PDF-")
+    else:
+        assert result.status_code == 422, result.text
+        assert "report_pdf_base64" not in result.json()
+        path, = diagnostics_root.rglob("ANV8D-*.json")
+        assert json.loads(path.read_text())["falha"]["motivo"] == reason
 
 
 @pytest.mark.parametrize("requested", [[8], [99], [True], ["5"]])

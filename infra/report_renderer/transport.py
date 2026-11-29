@@ -14,7 +14,7 @@ from .analysis_checkpoint import encode
 REF = "$evidencia"
 FIELD_REF = "$campo"
 SHARED_FIELDS = v.FIELDS | v.ARRAYS | {"campos_adicionais"}
-_INITIAL_ARRAY_FIELDS = {
+_DOCUMENTARY_ARRAY_FIELDS = {
     "entidades": {"nome", "cnpj", "endereco", "municipio", "uf", "pais", "codigo_unidade", "autorizacao"},
     "peticoes": {"assunto", "motivo"},
     "apresentacoes": {"registro", "descricao", "validade"},
@@ -328,12 +328,12 @@ def rejected_view(result, data):
         return quarantine(restored)
 
 
-def expand_fields(result, pages, window, *, allow_initial_variants=False):
+def expand_fields(result, pages, window, *, allow_opaque_ids=False, allow_nested_fields=False):
     """Restaura campos integrais sem herança nem referências entre chamadas."""
     pool = result.get("campos_compartilhados", {})
     if not isinstance(pool, dict):
         _fail("dicionario_campos_invalido", "/campos_compartilhados", pool, "Dicionário local C1, C2... de valores integrais.")
-    id_pattern = r"[A-Za-z][A-Za-z0-9]{0,31}" if allow_initial_variants else r"C[1-9][0-9]{0,5}"
+    id_pattern = r"[A-Za-z][A-Za-z0-9]{0,31}" if allow_opaque_ids else r"C[1-9][0-9]{0,5}"
     for cid, value in pool.items():
         if (not isinstance(cid, str) or not re.fullmatch(id_pattern, cid) or not isinstance(value, (dict, list))
                 or any(FIELD_REF in item for _, item in v._walk_paths(value))):
@@ -353,11 +353,11 @@ def expand_fields(result, pages, window, *, allow_initial_variants=False):
         value = pool.get(cid) if isinstance(cid, str) else None
         field = parts[-1]
         record_field = len(parts) == 4 and field in SHARED_FIELDS
-        array_field = len(parts) == 6 and field in _INITIAL_ARRAY_FIELDS.get(parts[3], ())
+        array_field = len(parts) == 6 and field in _DOCUMENTARY_ARRAY_FIELDS.get(parts[3], ())
         additional_field = (len(parts) == 5 and parts[3] == "campos_adicionais"
                             and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", field)
                             and field not in _RESERVED_ADDITIONAL_FIELDS)
-        nested_field = (allow_initial_variants and (array_field or additional_field) and isinstance(value, dict)
+        nested_field = (allow_nested_fields and (array_field or additional_field) and isinstance(value, dict)
                         and {"estado", "valor", "evidencias"} <= value.keys())
         if (set(item) != {FIELD_REF} or value is None
                 or not isinstance(raw.get("registros"), list) or not (record_field or nested_field)

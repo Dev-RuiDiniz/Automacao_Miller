@@ -249,7 +249,10 @@ class _TransportError(_RequestDiagnostic):
 
 
 class _ResponsesOutputLimit(_RequestDiagnostic, v.AnvisaOutputLimit):
-    pass
+    def __init__(self, timeout, metrics):
+        self.incomplete_metrics = metrics
+        super().__init__("IA: resposta do Luna incompleta por limite de saída.",
+                         {"etapa": "leitura", "motivo": "limite_saida"}, timeout)
 
 
 _SSE_RESPONSE_STATES = {"response.completed": "completed", "response.incomplete": "incomplete",
@@ -302,12 +305,33 @@ def _read_responses_stream(response, timeout, deadline):
         size = 0
 
 
+def _matches_model(body, model):
+    reported = body.get("model")
+    pattern = rf"{re.escape(model)}(?:-\d{{8}}|-\d{{4}}-\d{{2}}-\d{{2}})?"
+    return isinstance(reported, str) and re.fullmatch(pattern, reported) is not None
+
+
+def _usage_metrics(usage, *, responses_api):
+    if not isinstance(usage, dict):
+        return {}
+    prompt_key, output_key, detail_key = (("input_tokens", "output_tokens", "output_tokens_details") if responses_api
+                                           else ("prompt_tokens", "completion_tokens", "completion_tokens_details"))
+    metrics = {name: usage[key] for name, key in (("prompt_tokens", prompt_key), ("completion_tokens", output_key),
+                                                 ("total_tokens", "total_tokens"))
+               if type(usage.get(key)) is int and usage[key] >= 0}
+    details = usage.get(detail_key)
+    reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    if type(reasoning) is int and reasoning >= 0:
+        metrics["reasoning_tokens"] = reasoning
+    return metrics
+
+
 def _responses_content(body, timeout):
     status = body["status"]
     incomplete = body.get("incomplete_details")
     if status == "incomplete" and isinstance(incomplete, dict) and incomplete.get("reason") == "max_output_tokens":
-        raise _ResponsesOutputLimit("IA: resposta do Luna incompleta por limite de saída.",
-                                    {"etapa": "leitura", "motivo": "limite_saida"}, timeout)
+        metrics = _usage_metrics(body.get("usage"), responses_api=True) if _matches_model(body, OPENAI_MODEL) else {}
+        raise _ResponsesOutputLimit(timeout, metrics)
     if status != "completed" or body.get("error") or incomplete:
         raise _response_stream_error("resposta_incompleta", timeout)
     fragments = []
@@ -339,7 +363,7 @@ def _request(messages, key, remaining, *, provider, schema):
     effort = "max" if responses_api else "medium"
     limit = DENSE_OPENAI_TIMEOUT if responses_api else REQUEST_TIMEOUT
     timeout = limit if remaining is None else min(remaining, limit)
-    output_limit = 96000 if responses_api else 48000
+    output_limit = 128_000 if responses_api else 48_000
     schema_format = {"name": "miller_anvisa_v8", "strict": False, "schema": schema}
     payload = {"model": model, "stream": responses_api}
     if responses_api:
@@ -396,23 +420,12 @@ def _request(messages, key, remaining, *, provider, schema):
                     or choice["message"].get("refusal")):
                 raise v.AnvisaError("IA: resposta do Luna incompleta ou interrompida.")
             content = choice["message"]["content"]
-        if not re.fullmatch(rf"{re.escape(model)}(?:-\d{{8}}|-\d{{4}}-\d{{2}}-\d{{2}})?", body.get("model") or ""):
+        if not _matches_model(body, model):
             raise v.AnvisaError(f"IA: a resposta de {provider_name} não confirmou o modelo Luna solicitado.")
         result = json.loads(content)
         if not isinstance(result, dict):
             raise ValueError
-        usage = body.get("usage")
-        usage = usage if isinstance(usage, dict) else {}
-        prompt_key, output_key, detail_key = (("input_tokens", "output_tokens", "output_tokens_details") if responses_api
-                                               else ("prompt_tokens", "completion_tokens", "completion_tokens_details"))
-        metrics = {name: usage[key] for name, key in (("prompt_tokens", prompt_key), ("completion_tokens", output_key),
-                                                     ("total_tokens", "total_tokens"))
-                   if type(usage.get(key)) is int and usage[key] >= 0}
-        completion_details = usage.get(detail_key)
-        completion_details = completion_details if isinstance(completion_details, dict) else {}
-        reasoning = completion_details.get("reasoning_tokens")
-        if type(reasoning) is int and reasoning >= 0:
-            metrics["reasoning_tokens"] = reasoning
+        metrics = _usage_metrics(body.get("usage"), responses_api=responses_api)
         metrics.update(esforco=effort, limite_saida=output_limit,
                        entrada_bytes=len(request.data), saida_bytes=len(v._json(result)))
         return v.ModelResult(result, body.get("id"), metrics)
@@ -1439,12 +1452,15 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
                 phase = "consolidacao"
             elif "registros" not in properties:
                 phase = "sintese"
-            reference = diagnose({
+            details = {
                 "falha": exc.diagnostic,
                 "chamada": {"numero": responses_received + 1, "fase": phase,
                             "respostas_anteriores": responses_received, "timeout_segundos": round(exc.timeout, 3),
                             "duracao_segundos": round(time.monotonic() - started, 3)},
-            })
+            }
+            if isinstance(exc, _ResponsesOutputLimit) and exc.incomplete_metrics:
+                details["metricas_resposta_incompleta"] = exc.incomplete_metrics
+            reference = diagnose(details)
             error = v.AnvisaOutputLimit if isinstance(exc, v.AnvisaOutputLimit) else v.AnvisaError
             raise error(f"{exc} Diagnóstico: {reference}.") from None
         responses_received += 1

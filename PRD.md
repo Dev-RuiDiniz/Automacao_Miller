@@ -1242,6 +1242,9 @@ Responses API para aplicar o esforço máximo no mesmo modelo. A
 requisição fica aberta até o evento de conclusão, chega em streaming
 e mantém a persistência da resposta desativada. Somente o resultado
 integral do evento final segue para validação.
+O orçamento de saída dessas chamadas pode chegar a 128.000 tokens,
+incluindo o raciocínio e a resposta. Uma resposta truncada interrompe
+a tentativa e fica identificada no diagnóstico privado.
 Essas chamadas podem esperar até 900 segundos sem atividade, limitadas
 ao tempo restante do prazo total configurado. Se houver falha
 de transporte, o diagnóstico privado registra a fase e a categoria da

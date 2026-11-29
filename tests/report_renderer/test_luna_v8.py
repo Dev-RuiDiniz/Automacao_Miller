@@ -108,9 +108,9 @@ def test_luna_informa_limites_textuais_das_paginas_enviadas_preservando_rotulos(
 
 
 @pytest.mark.parametrize(("provider", "large", "completion", "effort", "limit"), [
-    ("openai", True, False, "max", 96000),
-    ("openai", True, True, "max", 96000),
-    ("openai", False, True, "max", 96000),
+    ("openai", True, False, "max", 128000),
+    ("openai", True, True, "max", 128000),
+    ("openai", False, True, "max", 128000),
     ("openai", False, False, "medium", 48000),
     ("openrouter", True, False, "medium", 48000),
     ("openrouter", True, True, "medium", 48000),
@@ -382,6 +382,50 @@ def test_luna_registra_diagnostico_privado_de_transporte_sem_repetir_chamada(
     assert document["chamada"]["respostas_anteriores"] == failed_call - 1
     assert document["chamada"]["timeout_segundos"] == expected_timeout
     assert len(document["metricas_chamadas"]) == failed_call - 1
+    assert "metricas_resposta_incompleta" not in document
+
+
+@pytest.mark.parametrize("case", ["contagens_validas", "campos_invalidos", "modelo_incorreto"])
+def test_luna_separa_metricas_do_terminal_truncado_da_primeira_analise(monkeypatch, diagnostics_root, case):
+    calls = []
+    private_text = "trecho-sintetico-que-nao-pode-entrar-no-diagnostico"
+    usage = {"input_tokens": 540_000, "output_tokens": 128_000, "total_tokens": 668_000,
+             "output_tokens_details": {"reasoning_tokens": 36_000, "raw": private_text},
+             "metadata": private_text}
+    expected = {"prompt_tokens": 540_000, "completion_tokens": 128_000, "total_tokens": 668_000,
+                "reasoning_tokens": 36_000}
+    if case == "campos_invalidos":
+        usage.update(input_tokens=True, total_tokens=-1, output_tokens_details={"reasoning_tokens": "36000"})
+        expected = {"completion_tokens": 128_000}
+    text = source(2).replace("Evento A1\n", f"Evento A1\n{private_text}\n" + "x" * luna.DENSE_REQUEST_BYTES + "\n")
+
+    def open_request(outbound, *, timeout):
+        payload = json.loads(outbound.data)
+        calls.append((outbound.full_url, payload["max_output_tokens"]))
+        return _mock_responses(
+            [{"type": "output_text", "text": json.dumps({"parcial": private_text})}],
+            model="modelo-sintetico-diferente" if case == "modelo_incorreto" else luna.OPENAI_MODEL,
+            status="incomplete", incomplete_details={"reason": "max_output_tokens"}, usage=usage,
+        )
+
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    result = _client(monkeypatch, provider="openai").post(
+        "/v1/analyze-anvisa-v8", json=_payload(text), headers={"X-Internal-Token": "token-sintetico"},
+    )
+    assert result.status_code == 502
+    assert "report_pdf_base64" not in result.json()
+    assert calls == [(luna.OPENAI_RESPONSES_URL, 128000)]
+    path, = diagnostics_root.rglob("ANV8D-*.json")
+    raw = path.read_text()
+    assert private_text not in raw and private_text not in result.text
+    diagnostic = json.loads(raw)
+    assert diagnostic["falha"]["motivo"] == "limite_saida"
+    assert diagnostic["chamada"]["numero"] == 1 and diagnostic["chamada"]["respostas_anteriores"] == 0
+    assert diagnostic["metricas_chamadas"] == []
+    if case == "modelo_incorreto":
+        assert "metricas_resposta_incompleta" not in diagnostic
+    else:
+        assert diagnostic["metricas_resposta_incompleta"] == expected
 
 
 def test_luna_limita_chamadas_densas_e_complemento_ao_prazo_total(monkeypatch):

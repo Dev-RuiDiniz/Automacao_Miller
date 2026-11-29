@@ -7197,3 +7197,19 @@ quando configurado. Somente o evento terminal íntegro segue para a
 validação. Passaram os 132 testes de Luna e balanceamento e a suíte
 com 557 aprovações. A nova imagem confirmou a leitura da resposta
 real em teste fictício antes da execução 137 pelo Markdown salvo.
+
+Na execução 137, o streaming recebeu um evento terminal depois de
+587,816 segundos. O provedor encerrou a primeira chamada por limite
+de saída, antes de entregar uma resposta válida. O processamento
+encerrou em erro sem gerar relatório.
+
+O orçamento de saída na Responses API com esforço máximo passou a
+128.000 tokens. O limite respondeu HTTP 200 no teste fictício.
+Quando a API envia contagens na resposta truncada, o diagnóstico
+guarda apenas métricas numéricas em um campo separado. A resposta
+parcial continua fora da validação e o fluxo não repete a chamada.
+
+Os 135 testes de Luna e balanceamento e a suíte completa com 560
+aprovações passaram. A nova imagem confirmou o orçamento em teste
+fictício no serviço local. A execução real 139 foi iniciada pelo
+Markdown salvo.

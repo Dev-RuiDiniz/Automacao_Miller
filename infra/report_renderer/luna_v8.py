@@ -804,9 +804,11 @@ def _unique_inventory_link(inventory, identifier, *, single_id=True):
 def _pending_unit_scope(result, raw, record_index, identifier, scope, targets, references):
     inventory = result.get("reconciliacao_anexos")
     raw_records = raw["registros"]
-    if not scope <= targets or len(raw_records) != len(result["registros"]):
+    records = result["registros"]
+    if (not scope <= targets or len(raw_records) != len(records)
+            or sum(isinstance(item, dict) and item.get("id") == identifier for item in records) != 1):
         return set()
-    link = _unique_inventory_link(inventory, identifier)
+    link = _unique_inventory_link(inventory, identifier, single_id=False)
     if link is None:
         return set()
     block_index, unit_index = link

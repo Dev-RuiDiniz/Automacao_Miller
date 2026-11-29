@@ -1046,23 +1046,30 @@ def test_luna_confere_pagina_compartilhada_por_blocos_vizinhos(monkeypatch, diag
 @pytest.mark.parametrize(("case", "diagnostic"), [
     ("vinculo_unico", None),
     ("vinculo_ambiguo", "pagina_fora_do_registro"),
+    ("vinculo_normalizado_duplicado", "pagina_fora_do_registro"),
+    ("ficha_duplicada", "pagina_fora_do_registro"),
     ("fora_da_janela", "referencia_evidencia_invalida"),
     ("fora_da_unidade", "pagina_fora_do_registro"),
 ])
+@pytest.mark.parametrize("grouped", [False, True])
 def test_luna_encaminha_ficha_com_origem_inconsistente_em_unidade_pendente(
-    monkeypatch, diagnostics_root, case, diagnostic,
+    monkeypatch, diagnostics_root, case, diagnostic, grouped,
 ):
     calls = []
+    ready = [full_record(7, "B")] if grouped else []
 
     def request(messages, *_, **_options):
         data = json.loads(messages[-1]["content"])
         targets = data.get("paginas_alvo")
         calls.append(targets)
         if targets is None:
-            assert data["partes"][1]["registros"] == []
+            assert data["partes"][1]["registros"] == ready
             assert data["pendencias"][0]["paginas_alvo"] == [6, 7]
-            supplement = response([6, 7], [full_record(6)])
-            return {"sintese": [{"texto": "A unidade começa na página 6.", "ids_eventos": ["ANV8-P6-A"]}],
+            verified = full_record(6)
+            supplement = response([6, 7], [verified, *ready])
+            supplement["registros"] = [verified]
+            return {"sintese": [{"texto": "Unidade conferida na fonte.",
+                                 "ids_eventos": [item["id"] for item in [verified, *ready]]}],
                     "complementos": [dict(supplement, parte=2)]}
         if targets[0] == 1:
             return response(targets)
@@ -1072,15 +1079,21 @@ def test_luna_encaminha_ficha_com_origem_inconsistente_em_unidade_pendente(
             record[field]["evidencias"] = record["evidencias"]
         first = {"fora_da_janela": "P2-L2", "fora_da_unidade": "P6-L2"}.get(case, "P6-L3")
         record["ato"]["evidencias"] = [{"trecho_ref": {"inicio": first, "fim": "P7-L2"}}]
-        result = response(targets, [record])
+        result = response(targets, [record, *ready])
+        if case == "ficha_duplicada":
+            result["registros"].append(dict(record))
         block = result["reconciliacao_anexos"][0]
         block.update(paginas=[6, 7], limites={"inicio": "P6-L3", "fim": "P7-L3"},
                      pendencias=["Conferir a unidade."], unidades_fonte=[{
-                         "ids_eventos": [record["id"]],
+                         "ids_eventos": [item["id"] for item in [record, *ready]],
                          "evidencias": [{"trecho_ref": {"inicio": "P6-L3", "fim": "P7-L3"}}],
                      }])
+        if grouped:
+            block["estado_revisao"] = "pendente"
         if case == "vinculo_ambiguo":
             block["unidades_fonte"].append(dict(block["unidades_fonte"][0]))
+        if case == "vinculo_normalizado_duplicado":
+            block["unidades_fonte"][0]["ids_eventos"].append("ANV8-P7-Á")
         return result
 
     monkeypatch.setattr(luna, "_request", request)
@@ -1089,9 +1102,12 @@ def test_luna_encaminha_ficha_com_origem_inconsistente_em_unidade_pendente(
     if diagnostic is None:
         assert result.status_code == 200, result.text
         assert calls == [[1, 2, 3, 4], [5, 6, 7, 8], None]
-        assert PdfReader(io.BytesIO(base64.b64decode(result.json()["report_pdf_base64"]))).pages
+        with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+            records = [json.loads(line) for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()]
+            assert {record["id"]: record for record in records} == {record["id"]: record for record in [full_record(6), *ready]}
+            assert PdfReader(io.BytesIO(bundle.read("relatorio_anvisa_v8.pdf"))).pages
     else:
-        assert result.status_code == 422, result.text
+        assert result.status_code == 422
         assert calls == [[1, 2, 3, 4], [5, 6, 7, 8]]
         path, = diagnostics_root.rglob("ANV8D-*.json")
         assert json.loads(path.read_text())["falha"]["motivo"] == diagnostic

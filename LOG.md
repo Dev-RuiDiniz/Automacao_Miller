@@ -7272,3 +7272,23 @@ Passaram os 178 testes de Luna, balanceamento e transporte e a suíte
 com 581 aprovações. A nova imagem confirmou o esquema em uma resposta
 real com dados fictícios. A execução real 145 começou pelo Markdown
 salvo.
+
+Na execução 145, a primeira chamada retornou 17 fichas e oito blocos
+em 2min34s. A validação encontrou quatro fichas que citavam uma página
+ausente das origens declaradas. Desta vez, a unidade única do
+inventário pendente tinha uma evidência numerada que abrangia todas as
+citações, e cada ficha tinha vínculo único, embora a unidade reunisse
+vários IDs. A tentativa terminou antes da segunda chamada.
+
+O tratamento passou a aceitar vínculo único dentro de unidade
+agrupada, mantendo todas as provas atuais da fonte e impedindo que
+uma ficha duplicada seja ocultada pelo descarte. A reprodução da
+primeira resposta da execução 145 passou com 13 fichas, oito blocos
+e 404 evidências. As nove fichas válidas da unidade foram preservadas,
+e as duas páginas das quatro fichas descartadas ficaram entre os
+11 alvos da consolidação. A resposta da execução 141, sem prova
+independente equivalente, continuou rejeitada.
+
+Os 186 testes focados e a suíte completa com 589 aprovações
+passaram. O renderizador ficou saudável, o acesso ao modelo respondeu
+HTTP 200 e a execução real 147 começou a partir do Markdown salvo.

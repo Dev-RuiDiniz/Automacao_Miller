@@ -7573,3 +7573,20 @@ numeradas e os expande antes das mesmas verificações. O replay reduziu
 o JSON da resposta 177 em 8.043 bytes e recuperou as representações
 originais após a expansão. A suíte Python registrou 674 aprovações e
 15 testes ignorados. A execução 179 iniciou somente a consolidação.
+
+A execução 179 encerrou a consolidação em 11min18s. A resposta
+entregou os dois complementos e a síntese, com 29 de 36 páginas ainda
+pendentes. A API completou a resposta com 60.059 tokens de saída. A
+validação bloqueou a entrega por cobertura incompleta. A consulta
+ao banco confirmou zero tentativas ativas e zero PDFs de relatório
+para o protocolo. O total conservador foi de US$ 46,026152. No
+ciclo renovado, US$ 22,487545 foram comprometidos e restaram US$ 7,512455.
+
+O replay com o Markdown íntegro confirmou a cobertura pendente. A parte 1
+admite reaproveitamento parcial, com oito alvos que ainda exigem revisão.
+A parte 2 tem uma ficha divergente da análise já conferida e não pode
+ser incorporada automaticamente. O ensaio foi interrompido para decidir
+se os trechos restantes podem ser revisados em chamadas adicionais.
+O renderizador local ficou saudável e a seleção temporária de retomada
+foi retirada. O Markdown, os diagnósticos e o controle de gastos foram
+preservados.

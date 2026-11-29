@@ -59,6 +59,10 @@ saldo não cobre uma nova sequência equivalente com a reserva final.
 O responsável autorizou US$ 30 adicionais. A execução 167 retomou o
 Markdown salvo com teto cumulativo de US$ 53,538607 e orientação para
 localizar pendências em blocos com limites literais próprios.
+As análises das execuções 173 e 175 foram recuperadas e revalidadas sem
+refazer as chamadas. A consolidação 179 encerrou com 29 de 36 páginas
+pendentes. O PDF real continua bloqueado pela cobertura. O ensaio
+local ficou sem tentativa ativa, com US$ 7,51 disponíveis no teto.
 
 **28/11/2026 — Anvisa V8 Luna em sequência.** A implementação analisa as duas
 faixas em ordem, valida as respostas e pede a síntese que integra o PDF único.

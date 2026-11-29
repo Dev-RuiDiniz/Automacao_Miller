@@ -24,6 +24,7 @@ OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 MODEL = f"openai/{OPENAI_MODEL}"
 OBSERVATION_LIMIT = 96
+IMPEDIMENT_REASON_LIMIT = 512
 CONTEXT_OVERLAP = 2
 SUMMARY_ITEMS = 6
 SUMMARY_ITEM_LIMIT = 500
@@ -1492,7 +1493,7 @@ def _check_completion_impediments(result, work):
         reason = item.get("motivo") if isinstance(item, dict) else None
         if (not isinstance(targets, list) or not targets or any(type(page) is not int or page not in allowed for page in targets)
                 or len(set(targets)) != len(targets) or not isinstance(reason, str)
-                or not reason.strip() or len(reason) > OBSERVATION_LIMIT):
+                or not reason.strip() or len(reason) > IMPEDIMENT_REASON_LIMIT):
             raise v.StructureValidationError("impedimentos_invalidos", f"/impedimentos/{index}", item, expected)
     raise v.StructureValidationError("consolidacao_pendente", "/impedimentos", impediments,
                                      "Revisão integral, inventário e cobertura concluídos para entregar o PDF.")
@@ -1555,7 +1556,7 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
             schema["properties"]["impedimentos"] = _array(_object({
                 "parte": {"type": "integer", "enum": list(work)},
                 "paginas": {**_array({"type": "integer"}), "minItems": 1},
-                "motivo": {"type": "string", "minLength": 1, "maxLength": OBSERVATION_LIMIT},
+                "motivo": {"type": "string", "minLength": 1, "maxLength": IMPEDIMENT_REASON_LIMIT},
             }))
             schema["required"].append("complementos")
             data["pendencias"] = [completion.source for completion in work.values()]

@@ -1867,6 +1867,8 @@ def test_luna_consolida_pedido_de_pagina_de_contexto_ja_enviada(monkeypatch, pen
     ("referencia_de_outro_complemento", "referencia_campo_invalida"),
     ("pagina_pendente", "cobertura_pagina_invalida"),
     ("impedimento_tecnico", "consolidacao_pendente"),
+    ("impedimento_motivo_detalhado", "consolidacao_pendente"),
+    ("impedimento_motivo_excessivo", "impedimentos_invalidos"),
     ("impedimento_fora_da_parte", "impedimentos_invalidos"),
     ("impedimento_com_sintese", "impedimentos_invalidos"),
 ])
@@ -1883,16 +1885,24 @@ def test_luna_consolidacao_exige_fechamento_ou_impedimento_e_isola_complementos(
             return {"contexto_necessario": targets}
         props = schema["properties"]
         supplement = props["complementos"]["items"]["properties"]
-        assert supplement["paginas"]["items"]["properties"]["estado"]["enum"] == ["analisada"]
+        page_schema = supplement["paginas"]["items"]["properties"]
+        assert page_schema["estado"]["enum"] == ["analisada"]
+        assert page_schema["observacao"]["maxLength"] == luna.OBSERVATION_LIMIT
         inventory = supplement["reconciliacao_anexos"]["items"]["properties"]
         review = supplement["registros"]["items"]["anyOf"][0]["properties"]["conferencia_integridade"]["properties"]
         assert inventory["estado_revisao"]["enum"] == review["estado"]["enum"] == ["revisada"]
         assert inventory["pendencias"]["maxItems"] == review["pendencias"]["maxItems"] == 0
         assert props["impedimentos"]["items"]["required"] == ["parte", "paginas", "motivo"]
+        assert props["impedimentos"]["items"]["properties"]["motivo"]["maxLength"] == luna.IMPEDIMENT_REASON_LIMIT
         if case.startswith("impedimento_"):
             page = 3 if case == "impedimento_fora_da_parte" else 1
             summary = [{"texto": "Síntese parcial indevida."}] if case == "impedimento_com_sintese" else []
-            return {"impedimentos": [{"parte": 1, "paginas": [page], "motivo": "Fim da unidade ausente na fonte enviada."}],
+            detail = "Fim da unidade ausente na fonte enviada."
+            if case == "impedimento_motivo_detalhado":
+                detail += " A última página termina no meio da unidade, antes da decisão e do limite final que devem ser conferidos."
+            if case == "impedimento_motivo_excessivo":
+                detail = "x" * (luna.IMPEDIMENT_REASON_LIMIT + 1)
+            return {"impedimentos": [{"parte": 1, "paginas": [page], "motivo": detail}],
                     "complementos": [], "sintese": summary}
         complements = []
         for pending in data["pendencias"]:

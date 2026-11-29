@@ -53,6 +53,9 @@ A implantação na VPS e a retomada do documento do cliente permanecem pendentes
 o Markdown salvo pelo fluxo da API direta e mantém duas análises em
 sequência e uma consolidação. O teto cumulativo do protocolo é de
 US$ 30. A conclusão depende da geração e checagem do PDF real.
+A execução 165 encerrou após a terceira resposta sem complementos nem
+síntese. O ensaio foi interrompido com US$ 23,54 comprometidos, pois o
+saldo não cobre uma nova sequência equivalente com a reserva final.
 
 **28/11/2026 — Anvisa V8 Luna em sequência.** A implementação analisa as duas
 faixas em ordem, valida as respostas e pede a síntese que integra o PDF único.

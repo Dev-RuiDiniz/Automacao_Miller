@@ -7445,3 +7445,24 @@ Markdown íntegro confirmou que as 37 páginas pendentes estavam no
 contexto enviado. Os 631 testes Python aprovados incluíram o PDF
 sintético e o bloqueio por impedimento. O teste real foi retomado pela
 execução 165.
+
+A execução 165 recebeu as três respostas reais em 14min16s. As análises
+deixaram 69 páginas pendentes. Blocos com pendências e fronteiras
+compartilhadas levaram a consolidação a 143 páginas-alvo. A terceira
+resposta declarou dois impedimentos de volume e não trouxe complementos
+nem síntese. O limite técnico de saída não foi atingido. Os motivos
+tinham 370 e 335 caracteres, acima do limite de 96 do campo diagnóstico.
+
+O total conservador ficou em US$ 23,538607, com saldo de US$ 6,461393.
+Com o mesmo volume de entrada das duas análises, o saldo estimado já
+ficaria abaixo da reserva de US$ 3,9435 da consolidação com pendências.
+Com o consumo contabilizado das duas respostas, a sequência exigiria
+US$ 7,132481 de saldo. Os reprocessamentos foram suspensos antes de
+enviar nova chamada. O banco confirmou zero tentativas ativas e nenhum
+PDF final para o protocolo.
+
+O limite dos motivos técnicos no diagnóstico da consolidação passou
+a 512 caracteres. A reprodução da resposta 165 registrou a pendência
+real e manteve o PDF bloqueado. A suíte Python registrou 633 aprovações
+e 15 testes ignorados no contêiner. O renderizador local foi atualizado
+com a correção e o ensaio permaneceu interrompido.

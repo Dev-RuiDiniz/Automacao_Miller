@@ -49,6 +49,12 @@ A implantação na VPS e a retomada do documento do cliente permanecem pendentes
 
 ## Leitura em um minuto
 
+**30/11/2026 — Terra via OpenRouter.** A configuração do Anvisa V8
+seleciona Terra no Compose. O teste sintético de duas páginas retornou
+HTTP 200 da OpenRouter e gerou um PDF válido. A homologação do documento
+do cliente depende de um reprocessamento autorizado e da conferência
+do relatório. Consulte o [registro no LOG.md](LOG.md).
+
 **30/11/2026 — PDF das 198 páginas concluído no ambiente local.** Às
 03h07, a execução 204 concluiu o protocolo e registrou o PDF de 20 páginas
 no painel. A reprodução sem rede confirmou 884 fichas tecnicamente

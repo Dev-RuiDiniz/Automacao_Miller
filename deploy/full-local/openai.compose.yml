@@ -7,6 +7,7 @@ services:
   report-renderer:
     environment:
       ANVISA_V8_PROVIDER: openai
+      ANVISA_V8_MODEL: openai/gpt-6-luna
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENROUTER_API_KEY: ""
       ANVISA_TERRA_TEST_SUBMISSION: ${ANVISA_TERRA_TEST_SUBMISSION:-}

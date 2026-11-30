@@ -8202,3 +8202,21 @@ antes da limpeza ainda trazia `running`, com `deletedAt` preenchido.
 Esse estado vem da política `saveDataSuccessExecution: none`, que
 marca o histórico de sucesso para limpeza e mantém a conclusão do
 protocolo no banco da aplicação. Nenhum reprocessamento é necessário.
+
+## 30/11/2026 — Restaura Terra no Anvisa V8 via OpenRouter
+
+O Compose da stack passa a selecionar `openai/gpt-6.1-terra` no fluxo
+incremental. O complemento de desenvolvimento que usa a API direta
+da OpenAI fixa sua própria seleção de Luna.
+
+A troca atende ao pedido após o HTTP 400 registrado com Luna na VPS.
+Em 30/11, um processo temporário do renderizador testou Terra com a
+chave já configurada da OpenRouter e Markdown sintético de duas páginas.
+A OpenRouter retornou HTTP 200 e o renderizador confirmou cobertura
+integral e gerou um PDF de uma página com hash conferido. O teste usou
+checkpoints temporários em disco e preservou os documentos do cliente.
+
+Passaram 704 testes Python no contêiner, 32 contratos no host e as duas
+suítes de interface. Os 15 casos que exigem Node.js foram executados no
+host. A validação do Compose confirmou Terra via OpenRouter e Luna na
+API direta local.

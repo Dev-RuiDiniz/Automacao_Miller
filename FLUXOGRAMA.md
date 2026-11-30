@@ -99,7 +99,7 @@ flowchart TD
     TREVIEW -- Cobertura integral validada e síntese montada --> V8
     TREVIEW -- Sem saldo ou sem cobertura após as revisões --> X
     LSUM -- Validada --> V8
-    OR -- Anvisa V8 Terra legado --> CPAI[Carregar e revalidar progresso privado da análise]
+    OR -- Anvisa V8 Terra via OpenRouter --> CPAI[Carregar e revalidar progresso privado da análise]
     CPAI -- Erro de integridade --> X
     CPAI -- Análise já concluída --> V8
     CPAI -- Lotes pendentes --> DENS[Selecionar lote menor ou próximo grupo de eventos]

@@ -13,7 +13,7 @@ A IA ajuda a ler e resumir. Ela não decide o que a empresa deve fazer e não su
 1. Uma pessoa autorizada entra na landing e envia um PDF.
 2. O sistema cria um protocolo e guarda o original em armazenamento privado.
 3. O PDF é convertido para texto organizado por página.
-4. O provedor configurado analisa todas as páginas. O Anvisa V8 usa Luna para analisar duas faixas em sequência e sintetizar as respostas antes de renderizar o PDF.
+4. O provedor configurado analisa todas as páginas. O Anvisa V8 via OpenRouter usa Terra em lotes, com retomada por checkpoints compatíveis.
 5. O sistema confere se as páginas foram cobertas e se as citações aparecem no texto original.
 6. O sistema monta um relatório em Markdown e PDF.
 7. O operador encontra o relatório no painel e pode conferi-lo.
@@ -107,8 +107,8 @@ o próximo ponto; a tela não estima percentual de conclusão.
 ### Usar o Anvisa V8 no OpenRouter
 
 No `.env` protegido da stack, configure `ANVISA_REPORT_PROVIDER=openrouter` e
-preencha `OPENROUTER_API_KEY`. O Compose fixa o modelo `openai/gpt-6-luna`.
-Os checkpoints anteriores do Terra ficam preservados para auditoria. O
+preencha `OPENROUTER_API_KEY`. O Compose fixa o modelo `openai/gpt-6.1-terra`.
+O renderizador revalida os checkpoints compatíveis antes de retomar. O
 [prompt aprovado](prompts/chatgpt-anvisa-pdf-v8-autossuficiente.txt) é incluído
 no build do renderizador e conferido por SHA-256 antes da chamada.
 
@@ -123,8 +123,8 @@ configurado, a troca de modelo exige apenas reconstruir e recriar o
 Para testar o `gpt-6-luna` diretamente com a API da OpenAI e o saldo da sua
 organização de API, veja a [configuração de desenvolvimento](deploy/full-local/README.md#api-direta-da-openai).
 
-No V8 legado com Terra, blocos densos são reduzidos e grupos pequenos são solicitados desde a
-primeira chamada. Eventos completos são salvos; fichas ainda em revisão ficam
+No V8 incremental com Terra, blocos densos são reduzidos e grupos pequenos
+são solicitados desde a primeira chamada. Eventos completos são salvos; fichas ainda em revisão ficam
 separadas para continuação, com IDs, evidências e histórico preservados.
 Ao completar 32 chamadas no lote, a análise revalida o checkpoint e continua
 automaticamente. Falhas temporárias de comunicação têm até três tentativas

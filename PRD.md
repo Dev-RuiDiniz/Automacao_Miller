@@ -11,7 +11,7 @@
 
 ## 2. Visão do produto
 
-O produto será uma solução self-hosted de automação regulatória construída principalmente com **n8n + Ollama + PostgreSQL**, executada em servidor Linux via Docker. O Ollama é o caminho local padrão. O relatório Anvisa V8 usa GPT-6 Luna por padrão quando o OpenRouter é selecionado. O provedor só pode receber Markdown autorizado após revisão dos termos e da privacidade aplicáveis, sem fallback automático. A integração NVIDIA NIM de produção permanece condicionada a endpoint/licença que permita o tipo de dado processado.
+O produto será uma solução self-hosted de automação regulatória construída principalmente com **n8n + Ollama + PostgreSQL**, executada em servidor Linux via Docker. O Ollama é o caminho local padrão. O relatório Anvisa V8 usa GPT-6.1 Terra no fluxo incremental quando o OpenRouter é selecionado na stack Docker. O provedor só pode receber Markdown autorizado após revisão dos termos e da privacidade aplicáveis, sem fallback automático. A integração NVIDIA NIM de produção permanece condicionada a endpoint/licença que permita o tipo de dado processado.
 
 O caminho ativo recebe documentos pela landing privada e mantém os arquivos no
 volume Docker e os metadados no PostgreSQL. O Google Drive permanece apenas nos
@@ -180,7 +180,9 @@ novo artefato/hash e exige nova validação, preservando a fonte anterior para a
 ### RF-04 — Análise por IA
 
 A análise local usa Ollama. A configuração `ANVISA_REPORT_PROVIDER=openrouter`
-seleciona o Anvisa V8, com GPT-6 Luna (`openai/gpt-6-luna`) fixado no Compose.
+seleciona o Anvisa V8. O Compose configura GPT-6.1 Terra
+(`openai/gpt-6.1-terra`) e o renderizador revalida e reutiliza checkpoints
+compatíveis no fluxo incremental.
 Para desenvolvimento, o [complemento local da OpenAI](deploy/full-local/README.md#api-direta-da-openai)
 usa `gpt-6-luna` com chave de API própria. Os dois provedores usam o
 [V8 autossuficiente](prompts/chatgpt-anvisa-pdf-v8-autossuficiente.txt) nas análises.

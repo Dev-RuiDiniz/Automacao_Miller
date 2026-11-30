@@ -12,12 +12,12 @@ stack também precisam ser configurados. Use `http://pdf-converter:8080` para
 o conversor e `http://n8n:5678/webhook/automacao-regulatoria-internal` para o
 webhook de entrada. O hash da senha da landing fica entre aspas simples no `.env`.
 
+### API direta da OpenAI
+
 O Luna analisa duas faixas de páginas em sequência, valida cada resposta e
 usa a chamada final para sintetizar o resultado. O renderizador monta um PDF
 único com a síntese e as fichas. Documentos de uma página passam por uma
 análise e uma síntese. Uma falha interrompe a tentativa.
-
-### API direta da OpenAI
 
 Na raiz do repositório, adicione sua chave ao `.env` local, com permissão `600`:
 
@@ -62,8 +62,9 @@ de retomada após o uso.
 
 ### OpenRouter
 
-Para analisar pelo OpenRouter com os dois arquivos Compose padrão da stack
-local, configure:
+O Compose seleciona `openai/gpt-6.1-terra` para o modo OpenRouter, que usa
+análise incremental e checkpoints. Para usar esse modo com os dois arquivos
+Compose padrão da stack local, configure:
 
 ```dotenv
 ANVISA_REPORT_PROVIDER=openrouter
@@ -79,7 +80,7 @@ docker compose -f docker-compose.yml -f deploy/full-local/compose.yml up -d --no
 
 Use `OPENROUTER_TIMEOUT_SECONDS=0` no `.env` protegido para desabilitar o prazo
 global da análise e da espera HTTP do n8n com qualquer provedor V8. Cada chamada
-tem limite de até 360 segundos. O caminho legado Terra usa checkpoints e tem
+tem limite de até 360 segundos. O fluxo incremental com Terra tem
 política própria de retentativa. Ao alterar o prazo, recrie renderizador e n8n
 com os arquivos Compose usados para iniciar a stack.
 

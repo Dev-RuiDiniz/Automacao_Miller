@@ -6719,3 +6719,1486 @@ O relatório começa com o resumo executivo e apresenta os resultados por
 categoria, com atos, decisões, processos disponíveis e páginas da fonte.
 O formato resumido mantém o teto de 20 páginas. O Markdown e os registros
 integrais continuam disponíveis para conferência privada.
+
+## 2026-11-28 — Analisa as faixas em sequência e sintetiza o Anvisa V8
+
+O Luna aguarda e valida a primeira análise antes de iniciar a segunda.
+O envio final reúne as respostas validadas para gerar a síntese, com IDs de
+fichas de referência. O renderizador apresenta a síntese no Markdown e no
+PDF único, mantendo as fichas, as evidências e o limite de 20 páginas.
+O documento de uma página passa por uma chamada de análise e uma de síntese.
+Falhas interrompem a tentativa. A retomada Luna reutiliza o Markdown salvo;
+o fluxo incremental legado do Terra mantém seus checkpoints.
+
+O complemento Compose da stack local permite testar `gpt-6-luna` diretamente
+pela OpenAI. Ele reutiliza o workflow interno e entrega `OPENAI_API_KEY`
+somente ao renderizador. O teste autenticado com PDF sintético ficou pendente
+da chave do desenvolvedor. Esta alteração de código não foi implantada.
+
+Validação local em 28/11/2026: 450 testes Python, duas suítes JavaScript e
+configuração Compose aprovados. Os testes do renderizador simularam os dois
+provedores, verificaram a ordem das chamadas e reabriram o PDF com a síntese.
+
+## 2026-11-28 — Recupera localmente citações do Luna
+
+Na stack local, a primeira resposta do Luna via OpenAI foi rejeitada na
+execução 89. Quatro citações tinham espaços no lugar de quebras de linha do
+Markdown persistido. O renderizador recupera o trecho original na página
+indicada quando a diferença é só de espaçamento e existe uma única versão
+literal. O trecho passa pela conferência literal. Citações ausentes ou
+ambíguas continuam bloqueando o avanço com diagnóstico privado.
+
+O renderizador atualizado ficou saudável na stack local em 28/11/2026.
+A reprodução em memória da resposta preservada recuperou as quatro citações
+e validou as 37 referências da primeira faixa. O teste sintético com provedor
+simulado confirmou as duas análises em sequência, a terceira chamada para a
+síntese e a abertura do PDF único. A suíte Python teve 438 casos aprovados no
+contêiner. Os 15 contratos que exigiam Node.js foram cobertos na execução
+dos 32 testes de contrato no host. As duas suítes JavaScript passaram, e
+o Compose foi validado. A reprodução usou dados já armazenados localmente.
+A homologação ponta a ponta pela API direta permanece pendente.
+
+## 2026-11-28 — Vincula os limites dos blocos às linhas do Markdown
+
+Na tentativa 2 local, a primeira resposta do Luna citou como fim do bloco
+das páginas 1 a 3 uma palavra presente nas páginas 48 a 54 da faixa enviada.
+O Luna agora escolhe referências às linhas numeradas para o início e o fim
+dos blocos. O renderizador confere as páginas do bloco e a ordem dos limites,
+recupera os trechos literais e preserva as evidências no formato V8. Uma
+referência inválida interrompe a análise e preserva o diagnóstico.
+
+O renderizador atualizado ficou saudável na stack local em 28/11/2026. O
+teste sintético direto pela OpenAI usou duas páginas, conferiu quatro
+limites e reabriu um PDF único de duas páginas. A verificação automatizada
+confirmou a ordem das análises e a síntese na terceira chamada. A suíte
+Python teve 443 casos aprovados no contêiner. Os 15 contratos que exigiam
+Node.js foram cobertos pelos 32 testes de contrato no host. As duas suítes
+JavaScript passaram, e o Compose foi validado. O protocolo real foi
+preservado para reprocessamento a partir do Markdown salvo.
+
+## 2026-11-28 — Fecha a cobertura pendente na consolidação do Luna
+
+Na execução 93, a primeira faixa passou. A segunda resposta do Luna declarou
+54 páginas com revisão incompleta, de 114 a 167, e o renderizador interrompeu
+a execução antes da consolidação. A pré-validação da resposta preservada
+também encontrou uma ficha com citação inválida nas páginas pendentes.
+
+A chamada final continua reunindo as duas análises e agora inclui o Markdown
+das páginas a conferir. O renderizador preserva fichas verificadas, deixa
+rascunhos com evidência inválida para nova conferência e valida integralmente
+a cobertura, o inventário, as evidências e a síntese antes de gerar o PDF.
+
+O teste sintético de 198 páginas reproduziu o HTTP 422 antes da correção e
+passou com três chamadas e um PDF único depois dela. Os casos de cobertura
+ainda incompleta ou ficha duplicada na consolidação foram rejeitados. A
+reprodução offline da tentativa real conservou quatro fichas verificadas
+da segunda faixa e selecionou as 54 páginas pendentes para a terceira chamada.
+Em 28/11/2026, a OpenAI concluiu a terceira chamada de um caso fictício
+com duas análises simuladas e o PDF único abriu corretamente.
+A suíte Python teve 446 casos aprovados em contêiner. Os 15 contratos que
+exigiam Node.js foram cobertos pelos 32 testes de contrato no host. As duas
+suítes JavaScript e a validação do Compose passaram. A nova imagem ficou
+saudável na stack local e o protocolo original foi preservado.
+
+## 2026-11-28 — Recupera as citações das fichas por referências à fonte
+
+Na execução local 95, o Luna indicou a página 36 para uma citação que aparece
+nas páginas 35 e 39 da faixa enviada. O diagnóstico da primeira parte
+registrou seis evidências sem correspondência literal depois da recuperação
+de espaçamento. As 99 páginas da faixa estavam declaradas analisadas.
+
+As evidências das fichas e do inventário seguem o formato de referências
+às linhas numeradas, também aceitando intervalos na mesma página. O
+renderizador recupera os trechos integrais do Markdown e confere a página
+permitida para cada evidência. O formato V8 persistido conserva página e
+citação literal, incluindo os complementos da consolidação.
+
+O teste sintético com texto repetido em duas páginas reproduziu o HTTP 422
+antes da mudança e gerou um PDF após a correção, com duas análises em
+sequência e síntese na terceira chamada. A suíte Python teve 451 casos
+aprovados em contêiner. Os 15 contratos que exigiam Node.js foram cobertos
+pelos 32 testes de contrato no host. As duas suítes JavaScript e o Compose
+passaram. O renderizador atualizado ficou saudável na stack local em
+28/11/2026. O teste com duas páginas fictícias na API direta da OpenAI
+registrou 13 citações por referência nas duas análises, três chamadas em
+sequência e a abertura do PDF único.
+
+## 2026-11-28 — Preserva os vínculos ao normalizar identificadores do Luna
+
+Na execução 99, o Luna usou um acento no sufixo de um identificador de ficha.
+O renderizador agora normaliza apenas o sufixo técnico e os vínculos de
+evento no inventário e na síntese. Mantém a página, a citação literal e os
+dados da ficha. Colisões de identificadores são rejeitadas.
+
+Para o caso da execução 97, um bloco inicial sem estado de revisão passa
+como pendente somente quando traz pendências explícitas válidas. A chamada
+final ainda precisa conferir a cobertura antes do PDF. Ambas as regras
+valem para qualquer documento processado no modo Luna.
+
+Os testes sintéticos reproduziram as duas falhas antes da correção. Após
+a mudança, passaram os casos com diferentes números de páginas, acentos
+compostos e decompostos, colisão e inventário pendente. A pré-validação
+offline aceitou as respostas salvas das execuções 97 e 99. A suíte Python
+teve 454 casos aprovados no contêiner. Os 15 contratos que exigiam Node.js
+foram cobertos pelos 32 testes de contrato no host. A suíte direcionada do
+Luna passou com 30 casos, incluindo a rejeição de bloco sem estado e sem
+pendências. As duas suítes JavaScript e a configuração Compose passaram.
+
+Em 28/11/2026, o reprocessamento local autorizado usou o Markdown salvo e
+o Luna pela API direta da OpenAI. Na execução 101, o modelo devolveu apenas
+um pedido pela página 100, já incluída nas páginas 1 a 101 enviadas na
+primeira chamada. O fluxo parou antes da validação de fichas e da segunda
+análise.
+
+## 2026-11-28 — Encaminha pedidos por contexto já enviado à consolidação
+
+As chamadas iniciais do Luna informam separadamente quais páginas são alvo
+e quais servem de contexto. Quando uma resposta solicita apenas páginas
+já enviadas, o renderizador registra a faixa como pendente. A chamada
+final recebe a faixa para conferência e mantém o total de três chamadas.
+Pedidos por páginas fora da janela ou com valores inválidos são rejeitados.
+
+Os testes sintéticos reproduziram a falha e verificaram a correção nas duas
+faixas, inclusive a abertura do PDF único. A suíte Python teve 461 casos
+aprovados em contêiner. Os 15 contratos que exigiam Node.js foram cobertos
+pelos 32 testes de contrato no host. A reprodução offline da execução 101
+preservou a janela entregue e selecionou a primeira faixa para a chamada
+final. O renderizador atualizado ficou saudável na stack local.
+
+O reprocessamento autorizado pela API direta da OpenAI gerou a execução
+103. O Luna entregou a primeira faixa em JSON com cobertura declarada e
+referências a linhas. A validação identificou um intervalo de evidência
+com início em linha vazia do Markdown, sem rótulo na janela enviada. O
+mesmo inventário omitiu a lista de páginas de um bloco com ambos os
+limites declarados.
+
+## 2026-11-28 — Resolve intervalos e reconcilia fichas pela fonte
+
+O renderizador passou a aceitar linhas vazias nas extremidades de
+intervalos que contêm texto documental. Quando o modelo omite as páginas
+do inventário, o intervalo pode ser reconstruído de limites válidos e
+ordenados com todas as páginas já enviadas. Uma ficha com evidência
+verificada e sem vínculo no inventário segue preservada para conferência
+na terceira chamada. O PDF exige a reconciliação final.
+
+A reprodução offline da execução 103 validou 99 páginas da primeira
+faixa, uma ficha e 18 evidências. O vínculo ausente virou pendência de
+consolidação. Os testes sintéticos reproduziram a falha de intervalo e
+verificaram a geração do PDF quando o vínculo é resolvido. A suíte Python
+teve 465 casos aprovados no contêiner. Os 15 contratos que exigiam
+Node.js foram cobertos pelos 32 testes de contrato no host. As duas
+suítes JavaScript e o Compose passaram. O renderizador atualizado ficou
+saudável na stack local em 28/11/2026.
+
+Na execução 105, a primeira análise passou. A segunda respondeu com
+referências ao Markdown, mas uma evidência começava em uma página e
+terminava na seguinte. O renderizador rejeitou o intervalo antes da
+consolidação.
+
+## 2026-11-28 — Preserva evidências que atravessam páginas consecutivas
+
+O renderizador separa um intervalo que atravessa páginas em citações
+literais por página. Confere a ordem, a presença de todas as páginas
+intermediárias e as páginas permitidas da ficha. A evidência continua
+vinculada ao Markdown persistido.
+
+O teste sintético reproduziu o HTTP 422 anterior e passou com três
+chamadas e um único PDF. Em memória, a resposta da execução 105 passou
+na pré-validação com 99 páginas, três fichas e 82 evidências na segunda
+faixa. A consolidação ainda precisava conferir as pendências. A suíte
+Python teve 468 casos aprovados em contêiner. Os 15 contratos que exigiam
+Node.js foram cobertos pelos 32 testes de contrato no host. As duas suítes
+JavaScript e o Compose passaram. O renderizador ficou saudável na stack
+local em 28/11/2026.
+
+A execução 107 retornou HTTP 502 após falha de transporte na chamada à
+OpenAI. O prazo global estava desabilitado. Uma sondagem HTTPS sem corpo
+nem chave recebeu HTTP 401 da OpenAI, confirmando conectividade depois
+da falha. A execução 109 repetiu o despacho autorizado do Markdown salvo.
+Ela passou pela primeira análise. Na segunda, uma ficha informou no
+identificador uma página diferente da única página declarada e evidenciada.
+A execução encerrou antes da consolidação.
+
+## 2026-11-28 — Alinha o identificador à única página comprovada da ficha
+
+O renderizador corrige a página do identificador apenas quando existe
+uma única origem declarada, todas as evidências apontam para essa página
+e ambas as páginas pertencem à faixa-alvo. Os vínculos do inventário e
+da síntese acompanham a correção. Colisões e casos ambíguos são rejeitados.
+
+O teste sintético reproduziu a falha antes da mudança e passou com um
+PDF e três chamadas depois. A reprodução da resposta preservada da
+execução 109 aceitou as 99 páginas da segunda faixa, com 20 fichas e
+126 evidências. A chamada final ainda teria de reconciliar o inventário.
+A suíte Python teve 471 casos aprovados no contêiner. Os contratos que
+exigiam Node.js foram cobertos pelos 32 testes no host. As duas suítes
+JavaScript e o Compose passaram. O renderizador corrigido está saudável
+na stack local. A execução 109 permanece como a última tentativa real
+observada nesta validação, sem PDF final.
+
+## 2026-11-28 — Distribui a carga do Luna e reduz a entrada da consolidação
+
+A execução 111 chegou à terceira chamada. A resposta final conservou
+35 páginas pendentes e a validação interrompeu o fluxo antes do PDF.
+As duas faixas anteriores somavam 520 e 1.561 identificadores de processo
+distintos por página. A consolidação de diagnóstico ocupava 1.105.929 bytes.
+
+O corte usa o tamanho do Markdown e o número de identificadores distintos
+por página como sinais de carga. O cálculo offline dessa fonte produziu
+duas faixas contíguas com 876 e 1.205 identificadores. As evidências longas
+já conferidas seguem na consolidação por página e localizador. Em memória,
+a terceira entrada da execução 111 passou de 1.105.929 para 675.028 bytes
+com essa projeção. Os trechos literais são preservados no renderizador.
+
+A API direta usa esforço alto e limite de saída de 96.000 tokens nas
+análises densas e na consolidação com pendências. As métricas disponíveis
+da API ficam na cobertura ou no diagnóstico privado. A ordem das três
+chamadas e a exigência de cobertura integral permanecem.
+
+A suíte Python teve 479 casos aprovados em contêiner. Os 15 testes com
+Node.js foram cobertos pelos 32 contratos no host. As duas suítes
+JavaScript e o Compose passaram. O renderizador corrigido ficou saudável
+na stack local e a tentativa real 13 foi despachada pelo Markdown salvo.
+
+Na execução 113, as duas chamadas à API direta do `gpt-6-luna` foram
+confirmadas. A segunda análise devolveu 16 fichas e 23 páginas pendentes.
+A validação parou antes da terceira chamada. O fim de um bloco estava
+em uma linha válida da página compartilhada com o bloco seguinte, e
+essa página havia sido omitida da lista do primeiro bloco. O diagnóstico
+privado registrou `referencia_limite_fora_do_bloco`. Nenhum PDF foi
+registrado para a tentativa 13.
+
+No diagnóstico da tentativa, três blocos tinham páginas de fronteira
+omitidas. As linhas de limite coincidiam com referências independentes
+das unidades, e os blocos vizinhos delimitavam trechos distintos na
+mesma página. A recuperação exige essas provas e confere o intervalo
+com o Markdown enviado.
+
+A conferência em memória da resposta 113 então encontrou uma ficha com
+um trecho válido de duas páginas e apenas uma página de origem declarada.
+O restante da resposta passou depois que o rascunho foi encaminhado à
+consolidação. O tratamento exige que as citações comprovem um intervalo
+de uma única unidade vinculada do inventário pendente e conserva o
+diagnóstico se o vínculo for ambíguo. A reprodução avançou até o
+planejamento da consolidação com 72 páginas de cobertura, 15 fichas,
+seis blocos e 266 evidências na segunda análise.
+
+Na versão com as duas correções, a suíte Python teve 488 testes aprovados
+em contêiner. Os 15 testes que dependiam de Node.js foram cobertos pelos
+32 contratos no host. As duas suítes JavaScript e a configuração do
+Compose também passaram. O renderizador corrigido ficou saudável e a
+landing aceitou a tentativa real 14 pelo Markdown salvo.
+
+Na execução 115, o Luna fechou as duas análises e recebeu 71 páginas-alvo
+para consolidar. A terceira resposta manteve 38 páginas pendentes.
+A exigência de cobertura integral interrompeu a tentativa antes do PDF.
+As três respostas da API direta ficaram abaixo do limite de saída
+configurado. Na terceira, a API registrou 24.256 tokens de saída,
+10.545 de raciocínio, para um limite de 96.000. A entrada tinha
+1.208.693 bytes. Um bloco revisado com 32 páginas foi reaberto ao
+compartilhar uma página de fronteira com um bloco pendente.
+
+A consolidação com pendências passou do esforço `high` para `xhigh` na
+API direta, com o mesmo modelo e o mesmo limite de saída. Uma chamada à API
+com entrada fictícia confirmou a configuração. A instrução de consolidação
+prioriza concluir cada inventário antes da síntese.
+
+O planejador mantém inventário já conferido quando a página em comum
+contém limites literais únicos e distintos e os vínculos das fichas são
+independentes. O complemento ainda revisa a página compartilhada e
+a validação rejeita intervalos que se sobreponham ao inventário
+preservado. Na reprodução offline da execução 115, o planejamento
+passou de 71 para 40 páginas-alvo. A página da fronteira continuou
+como alvo. O corpo JSON que reúne partes e pendências passou de
+1.119.874 para 834.275 bytes.
+
+Na versão final, 70 testes de Luna e balanceamento passaram, incluindo
+o fluxo sintético com PDF e a rejeição de sobreposição quando o complemento
+omite páginas intermediárias. A suíte completa registrou 495 aprovações
+no contêiner, com 15 testes dependentes de Node.js cobertos pelos contratos
+no host. O renderizador local ficou saudável e a execução real 117
+começou pelo Markdown já salvo.
+
+A execução 117 recebeu HTTP 502 do renderizador após falha de transporte
+na chamada à OpenAI. O contêiner permaneceu saudável, sem reinício nem
+falta de memória. O diagnóstico existente não identifica o subtipo da
+falha. Uma consulta de metadados do mesmo contêiner confirmou DNS, TLS
+e acesso ao modelo com HTTP 200. A execução 119 foi despachada a partir
+do Markdown salvo após essa verificação.
+
+A execução 119 ficou ativa por 6min03s e terminou com a mesma mensagem
+de transporte, antes da geração do PDF. O tempo coincide com o teto de
+360 segundos aplicado pelo cliente por chamada. A stack local confirmou
+que o prazo total do renderizador estava desativado. Os dados da tentativa
+não registram a fase da conexão nem o subtipo da exceção, então a relação
+com o teto permanece uma hipótese. Na consulta pública de 28/11/2026,
+o painel da OpenAI indicava operação normal no agregado.
+
+O teto passou a 600 segundos nas análises densas e consolidações com
+pendências pela API direta. As outras chamadas mantêm 360 segundos.
+Cada chamada respeita o tempo restante do prazo total quando configurado.
+O diagnóstico de transporte registra categoria, etapa da conexão,
+número da chamada e respostas anteriores, sem corpo ou credenciais.
+Nenhuma chamada é reenviada dentro da mesma tentativa.
+
+Os 73 testes de Luna e balanceamento, a suíte completa com 498 aprovações
+e os 32 contratos no host passaram. O renderizador corrigido ficou
+saudável, a OpenAI respondeu HTTP 200 na consulta de metadados e a
+execução real 121 começou pelo Markdown salvo.
+
+A execução 121 completou as três chamadas via API direta. A terceira
+recebeu 60 páginas-alvo da primeira parte e 38 da segunda. A resposta
+omitiu a primeira parte e manteve pendentes as 38 páginas da segunda.
+A validação rejeitou os complementos incompletos antes do PDF. A API
+registrou na terceira chamada 36.146 tokens de saída, dos quais 20.678
+de raciocínio. A saída ficou abaixo dos 96.000 tokens configurados.
+
+As análises densas passaram a usar `xhigh`, já confirmado na API direta
+para a consolidação. Um teste fictício com `max` na mesma rota recebeu
+HTTP 400 para `reasoning_effort`, por isso o modo mantém `xhigh`. A
+instrução inicial pede que a revisão do inventário acompanhe a leitura
+de cada bloco. A terceira chamada pede um complemento para cada parte
+pendente antes da síntese.
+
+O índice literal passou a usar a página como chave e listas ordenadas de
+linhas e identificadores. Isso preserva as ocorrências repetidas e o
+contexto. Na reprodução do corpo da consolidação 121, a projeção reduziu
+o JSON de 1.568.457 para 1.475.183 bytes sem modificar o Markdown.
+
+Os 75 testes de Luna e balanceamento e a suíte Python com 500
+aprovações passaram. A nova imagem ficou saudável e o acesso direto ao
+modelo respondeu HTTP 200 antes de iniciar a execução real 123.
+
+Na primeira chamada da execução 123, o Luna devolveu 126 páginas de
+cobertura, 115 declaradas como analisadas e 11 pendentes, além de 28
+fichas. A expansão de uma evidência rejeitou a referência a uma linha
+além da numeração da página, dentro de uma das fichas pendentes.
+O diagnóstico foi gerado antes de enviar a segunda faixa.
+
+O mesmo fim inexistente foi usado no limite do bloco pendente e numa
+unidade vinculada. Uma reprodução isolou o bloco, confirmou que todo
+seu escopo já estava pendente e excluiu as seis fichas que dependiam
+dele da entrada validada. O restante da primeira resposta passou com
+126 páginas de cobertura, 22 fichas, quatro blocos e 335 evidências.
+As páginas do bloco ficaram entre os alvos da consolidação.
+
+O descarte só se aplica a rascunhos das análises iniciais. As páginas
+precisam estar pendentes, o bloco precisa ter limite comprovado na
+janela e os vínculos com as fichas devem ser exclusivos. O diagnóstico
+privado registra páginas e localizadores. A consolidação continua
+exigindo todas as referências válidas. Os 86 testes de Luna e
+balanceamento e a suíte com 511 aprovações passaram. O renderizador
+ficou saudável e a execução real 125 começou pelo Markdown salvo.
+
+Na execução 125, a primeira chamada devolveu 126 páginas declaradas
+analisadas e 12 fichas. A resposta omitiu o inventário de anexos e
+trouxe apenas um limite isolado. A validação registrou a ausência e
+interrompeu a execução antes da segunda chamada.
+
+A API direta passou a receber o esquema V8 em `response_format` com
+`strict: false`, como no transporte via OpenRouter. A OpenAI aceitou
+os esquemas iniciais e de complemento em testes com dados fictícios.
+No segundo teste, o único número de parte veio na raiz. O renderizador
+só reaproveita essa identificação quando ela coincide explicitamente
+com a única parte esperada e há um único complemento correspondente.
+As verificações de cobertura, inventário, fichas e evidências continuam.
+
+O replay da execução 125 continuou rejeitando corretamente o inventário
+ausente. Os 92 testes de Luna e balanceamento e a suíte completa com
+517 aprovações passaram. O renderizador ficou saudável e a execução
+real 127 começou pelo Markdown salvo.
+
+Na execução 127, a primeira chamada com esquema estruturado incluiu o
+inventário obrigatório. Foram 116 páginas declaradas analisadas, dez
+pendentes e oito fichas. Uma ficha pendente tinha no ID uma página
+ausente das origens declaradas. As evidências e a única unidade de
+inventário vinculada apontavam às outras duas páginas. Todas as três
+estavam pendentes, e a validação interrompeu a primeira análise.
+
+A correção conserva o ID no inventário pendente e encaminha a origem
+à consolidação quando a ficha e a unidade estão pendentes, o vínculo
+é único e as evidências comprovam as origens declaradas. A reprodução
+de 127 validou sete fichas, oito blocos e 80 evidências. As três
+páginas seguiram entre os 11 alvos da terceira chamada. O teste
+sintético gerou o PDF após a nova conferência em três chamadas.
+
+Os 100 testes de Luna e balanceamento e a suíte com 525 aprovações
+passaram. O renderizador ficou saudável e a execução real 129 foi
+iniciada pelo Markdown salvo após checagem de acesso à OpenAI.
+
+Na execução 129, a primeira resposta citou uma linha inexistente ao
+fechar um bloco declarado revisado. O Markdown fornecido terminava
+antes da linha indicada, e o bloco não tinha uma unidade ou evidência
+que comprovasse o seu limite final. A validação rejeitou a resposta
+antes da segunda chamada.
+
+O transporte fornece o primeiro e o último número textual das páginas
+enviadas, inclusive as de contexto. A reprodução de 129 manteve o
+Markdown e as referências inalterados, acrescentou 1.713 bytes de
+metadados e voltou a rejeitar o limite inexistente.
+
+Os 101 testes de Luna e balanceamento e a suíte completa com 526
+aprovações passaram. O renderizador ficou saudável, a consulta à
+OpenAI respondeu HTTP 200 e a execução real 131 começou pelo
+Markdown salvo.
+
+Na execução 131, as três chamadas reais concluíram em 10min11s.
+A consolidação devolveu 37 páginas pendentes e usou como limite uma
+linha sem texto numerado. A unidade mais próxima não confirmava esse
+limite. A validação interrompeu o fluxo antes do PDF. A API registrou
+45.710 tokens de saída na terceira chamada, abaixo do limite de 96.000.
+
+A Responses API confirmou com entrada fictícia o mesmo modelo
+`gpt-6-luna` no esforço `max`. Um segundo teste confirmou o esquema
+de complemento do V8. A rota pode ser usada para a terceira chamada
+quando houver páginas pendentes, em primeiro plano e com `store: false`.
+
+Somente a consolidação direta com complementos passou a usar essa rota.
+O renderizador mantém as duas análises sequenciais e o limite de 96.000
+tokens na terceira chamada. Os 107 testes de Luna e balanceamento e a
+suíte completa com 532 aprovações passaram. O teste fictício pela nova
+imagem confirmou a resposta real da API antes da execução 133.
+
+Na execução 133, a primeira análise devolveu 34 fichas, nove blocos e
+12 páginas pendentes. A validação falhou em um limite numérico sem
+texto na fonte e a consolidação não chegou a ser chamada. As análises
+diretas densas também passaram a usar a rota Responses com esforço
+`max`, antecipando o reforço de revisão para as duas primeiras chamadas.
+
+No replay de 133, o limite textual já constava nas evidências do bloco
+pendente e da última unidade. Entre essa linha e o localizador
+rejeitado havia somente formatação. Após reproduzir a resolução,
+dois vínculos de outro bloco ficaram sem ficha, pois as páginas das
+citações divergiam das origens declaradas. O replay confirmou que as
+duas fichas existiam na resposta bruta, seus vínculos eram únicos e
+as citações estavam contidas na unidade inventariada.
+
+A resposta 133 passou pela validação inicial após as duas correções,
+com 31 fichas, nove blocos e 347 evidências. A fronteira já comprovada
+foi mantida em um bloco pendente. O outro bloco voltou à revisão
+com os dois IDs reservados, e o planejador separou 13 páginas para
+a terceira chamada.
+
+Os 122 testes de Luna e balanceamento e a suíte com 547 aprovações
+passaram. A nova imagem confirmou em teste fictício a primeira
+análise pela Responses API e ficou saudável. A execução real 135
+começou pelo Markdown salvo.
+
+Na execução 135, o diagnóstico confirmou timeout durante a abertura
+da primeira chamada, sem resposta anterior. A espera durou 600,289
+segundos. O estado no banco encerrou em erro sem gerar o PDF.
+No teste fictício da Responses API em streaming, os cabeçalhos e o
+evento inicial chegaram em 1,613 segundo, e o evento terminal chegou
+em 2,252 segundos com JSON e métricas completos.
+
+As chamadas pesadas pela Responses API passaram a usar streaming
+com até 900 segundos de ociosidade, respeitando o prazo total
+quando configurado. Somente o evento terminal íntegro segue para a
+validação. Passaram os 132 testes de Luna e balanceamento e a suíte
+com 557 aprovações. A nova imagem confirmou a leitura da resposta
+real em teste fictício antes da execução 137 pelo Markdown salvo.
+
+Na execução 137, o streaming recebeu um evento terminal depois de
+587,816 segundos. O provedor encerrou a primeira chamada por limite
+de saída, antes de entregar uma resposta válida. O processamento
+encerrou em erro sem gerar relatório.
+
+O orçamento de saída na Responses API com esforço máximo passou a
+128.000 tokens. O limite respondeu HTTP 200 no teste fictício.
+Quando a API envia contagens na resposta truncada, o diagnóstico
+guarda apenas métricas numéricas em um campo separado. A resposta
+parcial continua fora da validação e o fluxo não repete a chamada.
+
+Os 135 testes de Luna e balanceamento e a suíte completa com 560
+aprovações passaram. A nova imagem confirmou o orçamento em teste
+fictício no serviço local. A execução real 139 foi iniciada pelo
+Markdown salvo.
+
+Na execução 139, a primeira chamada consumiu todos os 128.000 tokens
+de saída, dos quais 69.847 foram de raciocínio. A API marcou a
+resposta como incompleta e o renderizador registrou zero respostas
+válidas. A tentativa encerrou após 13min05s antes do PDF.
+
+As análises densas continuam na Responses API em streaming, com teto
+de 128.000 tokens, e passaram a usar esforço `xhigh` para reservar
+capacidade para fichas e inventário. A consolidação com pendências
+mantém `max`.
+
+Os 135 testes de Luna e balanceamento e a suíte completa com 560
+aprovações passaram. Um teste fictício inicial na nova imagem falhou
+no transporte. A consulta de metadados confirmou o acesso e a repetição
+somente do teste fictício concluiu em streaming. Em seguida iniciou-se
+a execução real 141 pelo Markdown salvo.
+
+Na execução 141, a primeira chamada devolveu resposta completa em
+6min11s. Foram 58.858 tokens de saída, dos quais 16.701 de raciocínio,
+e 54 fichas, oito blocos e 11 páginas pendentes declaradas. A validação
+interrompeu a entrega porque uma unidade do inventário pendente enviou
+início e fim de um intervalo numerado em ordem inversa.
+
+O replay isolou a unidade com intervalo invertido em bloco já
+pendente. Uma das âncoras era a fronteira da unidade seguinte.
+A validação do restante revelou 19 fichas analisadas que citavam
+uma página ausente das origens declaradas. A unidade vinculada não
+comprovava o trecho dessa página. A instrução passou a exigir todas
+as páginas efetivamente citadas na origem, inclusive as de contexto,
+e a conferência do vínculo do cabeçalho com a unidade.
+
+A regra de rascunho registra os dois extremos na ordem que recebeu
+e inclui a página pendente na revisão. O replay continuou a rejeitar
+as demais fichas que não comprovavam a origem. Os 147 testes de
+Luna e balanceamento e a suíte com 572 aprovações passaram. O
+renderizador ficou saudável e a execução real 143 começou pelo
+Markdown salvo.
+
+Na execução 143, a primeira análise foi aceita com 26.942 tokens de
+saída. A segunda consumiu o teto de 128.000, dos quais 12.519 foram
+de raciocínio. A saída incompleta foi rejeitada antes da consolidação.
+O protocolo encerrou em erro em 14min07s.
+
+O transporte aceita um dicionário de campos integrais idênticos por
+resposta. Em replay, a projeção da primeira resposta de 141 passou de
+142.046 para 122.585 bytes e reconstruiu os mesmos objetos. O
+complemento mais repetitivo da execução 131 reduziu 21,8%. A execução
+143 não forneceu resposta integral para medir o mesmo ganho.
+
+O corte também considera diretamente a diferença de identificadores
+por página entre as faixas. A maior janela pode crescer até 10% em
+relação ao corte anterior, incluindo a sobreposição. Nessa fonte, o
+replay passou de 876 e 1.205 para 1.024 e 1.057 identificadores.
+O cálculo não decide pertinência regulatória.
+
+Passaram os 178 testes de Luna, balanceamento e transporte e a suíte
+com 581 aprovações. A nova imagem confirmou o esquema em uma resposta
+real com dados fictícios. A execução real 145 começou pelo Markdown
+salvo.
+
+Na execução 145, a primeira chamada retornou 17 fichas e oito blocos
+em 2min34s. A validação encontrou quatro fichas que citavam uma página
+ausente das origens declaradas. Desta vez, a unidade única do
+inventário pendente tinha uma evidência numerada que abrangia todas as
+citações, e cada ficha tinha vínculo único, embora a unidade reunisse
+vários IDs. A tentativa terminou antes da segunda chamada.
+
+O tratamento passou a aceitar vínculo único dentro de unidade
+agrupada, mantendo todas as provas atuais da fonte e impedindo que
+uma ficha duplicada seja ocultada pelo descarte. A reprodução da
+primeira resposta da execução 145 passou com 13 fichas, oito blocos
+e 404 evidências. As nove fichas válidas da unidade foram preservadas,
+e as duas páginas das quatro fichas descartadas ficaram entre os
+11 alvos da consolidação. A resposta da execução 141, sem prova
+independente equivalente, continuou rejeitada.
+
+Os 186 testes focados e a suíte completa com 589 aprovações
+passaram. O renderizador ficou saudável, o acesso ao modelo respondeu
+HTTP 200 e a execução real 147 começou a partir do Markdown salvo.
+
+Na execução 147, a primeira chamada devolveu 28 fichas, seis blocos
+e oito páginas pendentes. Uma ficha de exclusão citou uma linha
+inexistente em página declarada analisada. A resposta não continha
+vínculo de inventário nem evidência independente para recuperar a
+referência. A validação interrompeu a tentativa em 4min00s.
+
+A origem passou a exibir a referência completa no início de cada
+linha textual. O mapa do renderizador e as regras de validação
+permanecem. Na reprodução da entrada da execução 147, os rótulos
+acrescentaram 107.801 bytes na maior janela e 80.262 na menor.
+O resultado inválido anterior não tinha comprovação e segue rejeitado.
+
+Os 186 testes focados e a suíte completa com 589 aprovações passaram.
+O renderizador ficou saudável e a execução real 149 começou pelo
+Markdown salvo após a checagem de acesso ao modelo.
+
+Na execução 149, as duas respostas chegaram inteiras. A primeira
+foi aceita, com 60.198 tokens de saída. A segunda devolveu 53.563
+tokens, mas citou uma linha sem texto no limite de um bloco pendente.
+A validação interrompeu a tentativa em 12min08s, antes de enviar a
+consolidação.
+
+A reprodução da segunda análise de 149 confirmou que o bloco inteiro
+já estava pendente e seu início tinha âncora textual válida. O limite
+sem texto não tinha outro trecho corroborado. Retirado o rascunho e
+seus vínculos exclusivos, a validação preservou 36 fichas, 12 blocos
+e 556 evidências. O bloco ficou entre os 25 alvos da segunda parte
+encaminhados à terceira chamada.
+
+A recuperação de limite já corroborado continua prioritária. Quando
+falta essa prova, o diagnóstico separa as referências físicas sem
+texto das linhas inexistentes. Os 195 testes focados e a suíte
+com 598 aprovações passaram. A execução real 151 começou pelo
+Markdown salvo após a checagem do renderizador e da API.
+
+Na checagem local de 28/11/2026, a execução 151 encerrou em erro após
+4min50s. A primeira chamada real com Luna respondeu integralmente.
+Uma ficha tinha origens declaradas nas páginas 116 e 117 e um trecho
+que alcançava a 119. Seu ID constava em duas unidades pendentes e
+nenhuma delas comprovava todo o intervalo. A validação rejeitou a
+associação antes de enviar a segunda faixa. A consulta ao banco
+confirmou zero PDFs de relatório no protocolo e zero tentativas ativas.
+
+Não há correção documental comprovada para essa resposta. Uma consulta
+de metadados no mesmo dia confirmou acesso ao `gpt-6.1-sol` na API direta.
+Qualquer validação com outro modelo depende de autorização para uma nova
+tentativa com o documento.
+
+## 29/11/2026 — Testa Terra na API direta com teto cumulativo
+
+O responsável autorizou reprocessar o protocolo pela API direta da
+OpenAI com `gpt-6.1-terra`, mantendo as duas análises em sequência, a
+consolidação e o limite cumulativo de US$ 30. O seletor local vale para
+um protocolo autorizado. A conferência de cobertura e de evidências
+continua obrigatória para gerar o PDF.
+
+O renderizador reserva saldo antes de enviar cada chamada Standard à
+Responses API. O cálculo usa as tarifas do Terra verificadas em
+29/11/2026, inclui a escrita de cache de 30 minutos e a margem regional.
+O estado do orçamento persiste em volume privado e mantém a reserva
+quando a API não informa consumo verificável. Atingido o limite de
+admissão, a aplicação pausa antes da próxima chamada.
+
+Na stack local, a suíte Python registrou 602 aprovações. Os testes
+sintéticos verificaram as três chamadas em sequência, a persistência
+do orçamento e o bloqueio do envio quando a reserva não cabe. A API
+direta respondeu com o modelo Terra em uma chamada com dados
+fictícios, contabilizada no teto com 160 microdólares comprometidos.
+A execução real 153 começou pelo Markdown salvo.
+
+A primeira resposta real do Terra trouxe 43 fichas e 17 blocos, com
+624.948 tokens de entrada e 29.935 de saída. A execução 153 parou em
+5min44s porque a resposta usou um identificador fora do formato no
+dicionário de campos compartilhados. O controle registrou o
+compromisso acumulado conservador de US$ 1,965731.
+
+O identificador fora do formato correspondia a metadados sem uso nas
+fichas. As duas análises agora ignoram entradas estruturadas fora do
+padrão quando não são usadas e não contêm referências encadeadas.
+O diagnóstico registra o descarte. Campos usados e a consolidação
+continuam sujeitos à validação estrita. A reprodução da resposta 153
+preservou 43 fichas e 481 evidências. No contêiner, a suíte Python
+registrou 607 aprovações, incluindo a geração de PDF sintético em três
+chamadas, e 15 testes ignorados. O renderizador local atualizado retomou a análise
+real com Terra pela execução 155, mantendo o orçamento já registrado.
+
+A execução 155 falhou na abertura da primeira chamada com
+`ENETUNREACH`, após 4,044s e sem métrica de uso. A consulta aos metadados
+da API direta a partir do mesmo contêiner respondeu HTTP 200 em seguida.
+A reprodução isolada confirmou o diagnóstico, a ausência de reenvio
+automático e a preservação da reserva. Dez testes de transporte e
+orçamento passaram. O total comprometido ficou em US$ 5,909231.
+
+Na execução 157, a primeira resposta completa usou `C0` como chave local
+para um valor integral, com 22 referências nas fichas. O decodificador
+exigia numeração a partir de `C1` e rejeitou a resposta antes da segunda
+chamada. A chave não continha referências encadeadas. O controle registrou
+US$ 7,823768 comprometidos após contabilizar a resposta.
+
+O replay encontrou também referências aos campos integrais `assunto` e
+`motivo` de petições. A expansão para as análises iniciais passou a aceitar
+`C0` e esses dois campos, mantendo a conferência de evidências após a
+expansão e o limite de tamanho. A reprodução offline da resposta validou
+25 fichas, 35 blocos e 327 evidências, com 114 páginas analisadas e 15
+pendentes na primeira faixa. A suíte Python no contêiner registrou 614
+aprovações e 15 testes ignorados. A validação sintética gerou o PDF em
+três chamadas e confirmou os dados restaurados na entrada da terceira.
+A execução real 159 retomou a análise no renderizador local atualizado.
+
+A execução 159 validou a primeira resposta e recebeu a segunda em
+9min46s de processamento total. A validação da segunda parte encontrou
+13 identificadores locais alfanuméricos usados em 110 referências a
+campos documentais. Os identificadores não correspondiam à numeração
+exigida. A tentativa encerrou antes da terceira chamada, com
+US$ 10,922722 comprometidos no acumulado.
+
+Nas duas análises, as chaves compartilhadas são tratadas como
+identificadores locais, com correspondência exata e limite de tamanho.
+A resolução aceita os campos documentais previstos no V8 e exige um
+valor integral, sem referências encadeadas. O replay da segunda faixa
+de 159 validou 28 fichas, 34 blocos e 449 evidências. A suíte Python no
+contêiner registrou 621 aprovações e 15 testes ignorados. A execução
+real 161 retomou o Markdown salvo no renderizador atualizado.
+
+A execução 161 recebeu a primeira resposta completa em 6min12s. A
+validação encontrou seis entradas textuais sem uso no dicionário de
+campos compartilhados e interrompeu antes da segunda faixa. O total
+comprometido ficou em US$ 12,916302 após contabilizar a resposta.
+
+O filtro das análises iniciais passou a incluir metadados escalares
+sem uso, fora da numeração canônica e sem referências internas. O
+replay da resposta 161 descartou seis entradas e preservou 42 fichas,
+30 blocos e 508 evidências. A suíte Python no contêiner registrou 624
+aprovações e 15 testes ignorados. O renderizador atualizado retomou o
+Markdown salvo pela execução real 163.
+
+A execução 163 recebeu as três respostas do Terra em 23min22s.
+As duas análises passaram. A consolidação usou valores documentais
+compartilhados dentro dos complementos, em campos que o decodificador
+da terceira chamada ainda rejeitava. O replay mostrou também 37
+páginas com pendência declarada pela própria resposta. O resultado
+ficou sem PDF e o total comprometido passou a US$ 17,872541.
+
+A terceira chamada passou a restaurar campos documentais definidos no
+próprio complemento. O esquema de fechamento exige páginas e inventário
+concluídos ou um impedimento explícito, que bloqueia o relatório.
+As análises foram orientadas a concluir o que a fonte permite e a
+registrar divergências verificadas como ressalvas. O replay com o
+Markdown íntegro confirmou que as 37 páginas pendentes estavam no
+contexto enviado. Os 631 testes Python aprovados incluíram o PDF
+sintético e o bloqueio por impedimento. O teste real foi retomado pela
+execução 165.
+
+A execução 165 recebeu as três respostas reais em 14min16s. As análises
+deixaram 69 páginas pendentes. Blocos com pendências e fronteiras
+compartilhadas levaram a consolidação a 143 páginas-alvo. A terceira
+resposta declarou dois impedimentos de volume e não trouxe complementos
+nem síntese. O limite técnico de saída não foi atingido. Os motivos
+tinham 370 e 335 caracteres, acima do limite de 96 do campo diagnóstico.
+
+O total conservador ficou em US$ 23,538607, com saldo de US$ 6,461393.
+Com o mesmo volume de entrada das duas análises, o saldo estimado já
+ficaria abaixo da reserva de US$ 3,9435 da consolidação com pendências.
+Com o consumo contabilizado das duas respostas, a sequência exigiria
+US$ 7,132481 de saldo. Os reprocessamentos foram suspensos antes de
+enviar nova chamada. O banco confirmou zero tentativas ativas e nenhum
+PDF final para o protocolo.
+
+O limite dos motivos técnicos no diagnóstico da consolidação passou
+a 512 caracteres. A reprodução da resposta 165 registrou a pendência
+real e manteve o PDF bloqueado. A suíte Python registrou 633 aprovações
+e 15 testes ignorados no contêiner. O renderizador local foi atualizado
+com a correção e o ensaio permaneceu interrompido.
+
+## 29/11/2026 — Retoma ensaio Terra com mais US$ 30 autorizados
+
+O responsável autorizou US$ 30 adicionais para o ensaio local com a
+API direta. A consulta ao volume privado confirmou US$ 23,538607 já
+comprometidos. O novo teto cumulativo do protocolo foi fixado em
+US$ 53,538607, preservando a conta de todas as tentativas anteriores.
+O teto padrão para testes sem uma ampliação autorizada continua em
+US$ 30. A reserva máxima antes de cada chamada permanece obrigatória.
+
+As duas análises passaram a pedir limites literais independentes quando
+a fonte os comprova, mantendo as continuações íntegras e a pendência
+no menor bloco afetado. No caso sintético, o complemento passou de
+quatro alvos para um e gerou PDF com as mesmas fichas e evidências em
+três chamadas. O replay da execução 165 manteve o bloqueio com as
+respostas originais. A suíte local no contêiner registrou 639 testes
+aprovados e 15 ignorados. O renderizador atualizado retomou a análise
+real na execução 167 a partir do Markdown persistido.
+
+A execução 167 recebeu as três respostas em 11min42s. A separação
+de blocos reduziu os alvos da consolidação de 143 para 67. A parte 2
+continuou com 54 páginas explicitamente pendentes. A terceira resposta
+declarou impedimentos de volume sem trazer complementos nem síntese.
+A API registrou 5.078 tokens de saída, dos 128.000 permitidos para a
+chamada. O total comprometido foi de US$ 27,972593, dos quais
+US$ 4,433986 correspondem ao ciclo renovado.
+
+A revisão encontrou conflito entre as instruções interativas do
+prompt-base e o fluxo de uma resposta por etapa na API. A aplicação
+passou a explicitar as responsabilidades do servidor e a instruir o
+modelo a fechar a revisão na própria resposta. As análises densas
+do ensaio Terra passaram para esforço `max`, mantendo a divisão
+existente. Foram aprovados 640 testes Python no contêiner e a
+execução real 169 retomou o Markdown salvo na versão atualizada.
+
+Na execução 169, o esforço máximo nas duas análises reduziu os alvos
+da consolidação de 67 para 37 e a entrada da terceira chamada de
+458.254 para 354.050 tokens. A terceira resposta repetiu a declaração
+de impedimentos sem complementos, usando 5.146 tokens de saída. A
+execução terminou em 21min43s, com US$ 32,536645 comprometidos desde
+o início e US$ 8,998038 no ciclo renovado.
+
+O contrato enviado para a consolidação deixou de oferecer uma resposta
+global sem complementos. Cada parte afetada devolve a cobertura e o
+inventário conferido. Se houver lacuna, a resposta preserva o progresso
+e identifica as páginas e blocos afetados. A validação continua a
+bloquear o PDF com pendências. O replay conservou os bloqueios legítimos
+das execuções 163, 167 e 169. A suíte Python registrou 641 aprovações
+e 15 testes ignorados, e a execução real 171 retomou o Markdown salvo.
+
+Na execução 171, a terceira chamada produziu dois complementos e a
+síntese. A validação ainda encontrou 29 páginas explicitamente pendentes
+entre os 36 alvos da consolidação. A execução encerrou em 39min54s
+sem PDF, com US$ 38,264899 comprometidos desde o início e US$ 14,726292
+no ciclo renovado.
+
+A revisão reproduziu as pendências das duas partes com a fonte íntegra.
+As referências devolvidas existiam nas janelas enviadas, mas faltava
+inventariar unidades. O renderizador passou a organizar a leitura em
+grupos contíguos dentro das mesmas chamadas e a compactar citações já
+validadas na consolidação. No replay, a entrada caiu cerca de 119 kB,
+com os mesmos alvos, fronteiras e originais preservados. Os 642 testes
+Python no contêiner passaram, com 15 ignorados. A execução real 173
+retomou o Markdown salvo com essa versão.
+
+A execução 173 recebeu a primeira resposta em 16min31s, com 89 fichas
+e 64 blocos. A validação encontrou uma ficha da página 122 com citação
+de relação da página 121 fora das origens declaradas. Interrompeu antes
+da segunda chamada. O total conservador passou a US$ 40,717402, dos
+quais US$ 17,178795 correspondem ao ciclo renovado.
+
+O replay confirmou um vínculo recíproco e localizável entre duas fichas.
+A correção mantém as origens, registra as relações no diagnóstico privado
+e encaminha as duas unidades para conferência na terceira chamada. Foram
+revalidadas 89 fichas e 1.169 evidências. A retomada local confere o
+diagnóstico, o orçamento, o modelo e o Markdown, reaproveita a primeira
+resposta e envia somente as duas chamadas restantes. A suíte Python
+registrou 653 aprovações e 15 testes ignorados. A execução 175 iniciou
+pela segunda análise, preservando a origem da primeira resposta.
+
+A execução 175 recebeu a segunda resposta em 16min52s e parou na
+expansão de uma referência ao campo de autorização especial. O Terra
+devolveu 62 fichas e 115 blocos. A terceira chamada não foi enviada.
+O total comprometido ficou em US$ 42,421891, dos quais US$ 18,883284
+no ciclo renovado.
+
+A recuperação da segunda resposta restaurou o campo documental
+compartilhado e encaminhou três relações de expediente à terceira
+chamada com prova literal das unidades. A retomada passou a revalidar
+as duas respostas encadeadas, preservando 151 fichas, 2.287 evidências
+e 36 alvos de consolidação. A suíte Python registrou 662 aprovações e
+15 testes ignorados. A execução 177 iniciou diretamente pela terceira
+chamada, reaproveitando as análises reais das execuções 173 e 175.
+
+A consolidação 177 retornou em 13min50s com dois complementos e uma
+síntese. O Terra deixou 27 páginas de 36 pendentes. A validação
+interrompeu a entrega antes do PDF. O controle registrou US$ 44,283130
+comprometidos desde o início, dos quais US$ 20,744523 no ciclo renovado.
+
+A reprodução da consolidação 177 rejeitou a incorporação parcial por
+fichas duplicadas com conteúdo divergente. Para a nova tentativa da
+etapa final, a aplicação recuperou somente as duas análises de origem.
+O transporte da terceira chamada passou a aceitar pares de referências
+numeradas e os expande antes das mesmas verificações. O replay reduziu
+o JSON da resposta 177 em 8.043 bytes e recuperou as representações
+originais após a expansão. A suíte Python registrou 674 aprovações e
+15 testes ignorados. A execução 179 iniciou somente a consolidação.
+
+A execução 179 encerrou a consolidação em 11min18s. A resposta
+entregou os dois complementos e a síntese, com 29 de 36 páginas ainda
+pendentes. A API completou a resposta com 60.059 tokens de saída. A
+validação bloqueou a entrega por cobertura incompleta. A consulta
+ao banco confirmou zero tentativas ativas e zero PDFs de relatório
+para o protocolo. O total conservador foi de US$ 46,026152. No
+ciclo renovado, US$ 22,487545 foram comprometidos e restaram US$ 7,512455.
+
+O replay com o Markdown íntegro confirmou a cobertura pendente. A parte 1
+admite reaproveitamento parcial, com oito alvos que ainda exigem revisão.
+A parte 2 tem uma ficha divergente da análise já conferida e não pode
+ser incorporada automaticamente. O ensaio foi interrompido para decidir
+se os trechos restantes podem ser revisados em chamadas adicionais.
+O renderizador local ficou saudável e a seleção temporária de retomada
+foi retirada. O Markdown, os diagnósticos e o controle de gastos foram
+preservados.
+
+## 29/11/2026 — Aprova revisão localizada da consolidação Terra
+
+O responsável aprovou chamadas adicionais para os blocos que a terceira
+resposta deixar pendentes. As duas análises e a consolidação inicial
+permanecem como etapas do fluxo. A aplicação conserva somente progresso
+que passa na validação documental, mantém a divergência em revisão e
+entrega um único PDF após validar todas as páginas e o inventário.
+
+O mesmo protocolo pode retomar pela API direta da OpenAI com
+`gpt-6.1-terra`. O orçamento do novo ciclo é de US$ 20. Sobre os
+US$ 46,026152 comprometidos antes da retomada, o teto cumulativo fica
+em US$ 66,026152. O renderizador precisa reservar saldo antes de enviar
+cada chamada e preservar a conta entre novas tentativas.
+
+A reprodução offline conferiu o Markdown persistido e os vínculos das
+execuções 173, 175 e 179. A incompatibilidade de retomada era a exigência
+de que a terceira resposta fosse a única chamada após a segunda análise.
+A execução 177 já tinha feito uma consolidação. A correção exige ordem,
+proveniência, métricas e orçamento coerentes e aceita chamadas posteriores
+já contabilizadas. Outra correção usa a mesma chave de reaproveitamento
+com qualquer ordem das chaves do mesmo JSON.
+
+Em 29/11, a suíte oficial do contêiner teve 681 testes aprovados e 15
+contratos ignorados por falta de Node.js. Os 32 contratos passaram no
+host com Node.js e as duas suítes da interface passaram. Na stack local,
+o renderizador foi recriado com a configuração do protocolo e o teto
+conferidos. O gateway aceitou a retomada pelo Markdown persistido e o
+n8n iniciou a execução 181. O renderizador reaproveitou as duas análises
+e a consolidação guardada antes de enviar o primeiro recorte pendente.
+
+## 29/11/2026 — Revalida as quatro respostas salvas da execução 181
+
+Na consulta à stack local, o n8n registrou a execução 181 como `crashed`.
+A tentativa 47 ficou em `erro` e o protocolo sem PDF de relatório. O
+checkpoint privado preservou quatro respostas adicionais e a reserva de
+US$ 3,943500 da quinta chamada, sem resposta salva. O compromisso
+cumulativo era de US$ 51,339655, com US$ 14,686497 de saldo no teto aprovado.
+
+A reprodução com o código instalado conferiu o SHA-256 e as 198 páginas
+do Markdown persistido, os vínculos com as execuções 173, 175 e 179 e a
+chave das quatro solicitações da execução 181. As respostas antigas
+foram gravadas antes de o checkpoint persistir o escopo de cada revisão.
+O código do checkout alterou a solicitação para incluir os intervalos
+pendentes e deixou de encontrar as respostas pelas chaves antigas.
+
+Na revalidação offline, o escopo recuperado de cada solicitação foi
+associado à resposta em memória e conferido pelo código do checkout.
+A cobertura fechou as páginas 121 a 124. Restaram 27 páginas explicitamente
+pendentes, de 115 a 120 e de 145 a 165, distribuídas em cinco recortes no
+estado reproduzido. O validador final bloqueou a entrega nas duas faixas.
+O primeiro recorte planejado cobre as páginas 115 a 120, com sete intervalos.
+O reaproveitamento operacional ainda precisa preservar esses vínculos no
+checkpoint antes de executar os novos recortes.
+
+A reprodução usou volumes somente para leitura e um contêiner sem rede.
+As 248 verificações focadas de Terra e Luna passaram em contêiner, com
+um aviso de depreciação do Starlette. Nenhuma chamada à API foi enviada.
+
+## 29/11/2026 — Retoma o ensaio Terra pela execução 183
+
+Os quatro vínculos conferidos foram gravados no checkpoint privado em
+uma operação atômica, com uma cópia protegida do estado anterior. A
+verificação manteve as respostas e o orçamento contabilizado. A stack
+local recebeu o renderizador atualizado, com a imagem anterior preservada.
+O renderizador confirmou a proveniência das três respostas de origem e
+das quatro revisões, o modelo e o teto cumulativo de US$ 66,026152.
+
+O gateway retornou HTTP 202 para a retomada autorizada pelo Markdown
+persistido. O n8n iniciou a execução 183, tentativa 48, e o renderizador
+registrou a reserva da primeira chamada nova para a revisão localizada.
+
+As primeiras duas revisões novas acrescentaram fichas verificadas na
+primeira faixa e fecharam a página 116. A reprodução com o estado salvo
+identificou dois blocos pendentes com limites ambíguos na página 115.
+O prompt pedia para manter a pendência quando os intervalos vinham vazios.
+Uma análise independente confirmou que o fechamento também exigia limites
+únicos no bloco antigo, mesmo quando a fonte já permitia comprovar todas
+as posições possíveis e preservar as fichas vinculadas.
+
+A instrução de revisão passou a usar o texto numerado da página e do
+contexto quando o intervalo estiver indisponível. O validador exige a
+cobertura literal de todas as posições possíveis e de todos os IDs para
+encerrar um bloco com limite ambíguo. O replay local com a correção fechou
+a página 115 com a prova já preservada e manteve as demais pendências.
+Passaram 690 testes Python no contêiner, com 15 contratos ignorados por
+falta de Node.js. Os 32 testes de contrato passaram no host. A imagem
+corrigida foi construída enquanto a execução 183 seguia em processamento.
+
+Na quinta resposta nova, um rascunho marcado como pendente veio com
+limites nulos. Uma segunda análise independente confirmou que o erro
+interrompia o processamento dos demais blocos da mesma resposta. A
+revisão localizada passou a isolar o rascunho, manter abertas as páginas
+do recorte e validar o inventário restante em conjunto. O prompt pede
+que se registre na cobertura a falta de limites comprováveis.
+O replay recuperou 47 fichas e manteve a cobertura pendente. A suíte
+Python registrou 691 aprovações e 15 testes ignorados no contêiner.
+
+Com oito respostas novas preservadas na execução 183, a reprodução
+com as duas correções reduziu de 27 para 21 o número de páginas
+explicitamente pendentes. Permaneceram abertas as páginas 118 a 120,
+145 a 146 e 150 a 165. A execução ainda estava ativa na stack local.
+
+A execução 183 terminou em erro de validação, sem PDF, depois de
+preservar 12 respostas novas. O teto manteve US$ 56,236840 comprometidos
+e US$ 9,789312 disponíveis. A análise independente confirmou que o
+recorte de 150 a 156 guardou fichas e blocos com integridade pendente e
+que a última resposta repetiu o rascunho com limite nulo. O replay da
+imagem corrigida revalidou as 16 revisões do checkpoint e deixou 19
+páginas explicitamente pendentes. O primeiro recorte continua em
+118 a 120. O relatório segue bloqueado pela cobertura integral.
+
+Com a tentativa 48 encerrada, o renderizador local foi atualizado com
+as duas correções. A imagem usada pela execução 183 ficou preservada.
+O gateway aceitou a retomada e o n8n iniciou a execução 185, tentativa 49.
+O renderizador reaproveitou as 16 revisões e reservou a primeira nova
+chamada para as páginas 118 a 120.
+
+A primeira resposta da execução 185 fechou esse recorte. A reprodução
+confirmou as 129 páginas da primeira faixa na validação final. Restaram
+16 páginas explicitamente pendentes na segunda faixa e o renderizador
+passou ao recorte de 145 a 146.
+
+A resposta do recorte de 145 a 146 foi bloqueada por sobreposição de
+inventário. O agente confirmou que a análise inicial e a consolidação
+preservavam a mesma referência numerada para o limite anterior, cujo
+trecho literal se repetia. A normalização descartava a posição da linha.
+Uma tentativa de aplicar todas as posições antes da consolidação alterou
+o replay da página 115 e foi substituída por uma recuperação pontual.
+O renderizador usa a referência original somente quando uma revisão
+sem progresso foi bloqueada por sobreposição, as páginas afetadas foram
+declaradas analisadas e a nova validação confirma o avanço sem perda de
+cobertura anterior. O replay recuperou nove fichas, fechou as páginas
+145 e 146 e manteve a primeira faixa validada. Restaram 14 páginas da
+segunda faixa. A suíte registrou 694 aprovações e 15 testes ignorados no
+contêiner. A nova imagem foi preparada enquanto a execução 185 seguia.
+
+O responsável autorizou US$ 10 adicionais para continuar o mesmo
+ensaio. O novo teto cumulativo foi fixado em US$ 76,026152. A execução
+185 mantém o teto carregado no início da tentativa. A ampliação será
+aplicada ao renderizador na próxima retomada, com o orçamento e as
+reservas anteriores preservados.
+
+A execução 185 terminou em erro de validação depois de cinco chamadas
+novas. O checkpoint ficou com 21 revisões preservadas. O controle de
+gastos encerrou a tentativa com US$ 58,021983 comprometidos. Com o novo
+teto, ficaram disponíveis US$ 18,004169 após liberar a última reserva.
+A imagem da recuperação pontual e o novo teto foram ativados na stack
+local. O replay confirmou a primeira faixa completa e 14 páginas
+pendentes na segunda. As três solicitações remanescentes já tinham
+resposta guardada. O replay esgotou esses recortes e bloqueou o PDF.
+
+## 29/11/2026 — Retoma Terra com recortes documentais menores
+
+A análise independente confirmou o bloqueio legítimo dos três recortes
+amplos. As respostas não comprovaram blocos revisados suficientes para
+adotar as fichas. O planejamento passou a separar páginas independentes,
+preservando as dependências documentais e as páginas de contexto. O
+prompt pede que cada bloco comprovado seja devolvido separadamente e
+que a pendência técnica identifique a prova ainda necessária.
+
+O replay local confirmou oito solicitações novas para as 14 páginas
+explicitamente pendentes, com a primeira faixa validada. A suíte Python
+registrou 695 testes aprovados e 15 ignorados no contêiner. A imagem foi
+ativada com o teto de US$ 76,026152 e o gateway aceitou a retomada pelo
+Markdown persistido. O n8n iniciou a execução 187, tentativa 50, com 21
+revisões preservadas e US$ 18,004169 de saldo antes da primeira reserva.
+
+### 29/11/2026 — Verifica o checkpoint após a interrupção da execução 187
+
+Na consulta à stack local, o n8n registrou a execução 187 como `crashed`.
+A tentativa 50 ficou em `erro` e o protocolo seguia sem PDF. O checkpoint
+preservou uma nova resposta, sobre a página 150. O controle de gastos
+registrou 50 chamadas reservadas e US$ 62,246206 comprometidos, com
+US$ 13,779946 disponíveis no teto cumulativo de US$ 76,026152.
+
+A reprodução offline conferiu o hash, as 198 páginas do Markdown, os
+vínculos das execuções 173, 175 e 179 e as 22 revisões preservadas. A
+primeira faixa, de 129 páginas, continua com a cobertura validada. A
+resposta nova trouxe avanço parcial e o próximo recorte ainda começa
+na página 150, com contexto das páginas 148 a 152. A reprodução usou
+volumes somente para leitura e um contêiner sem rede.
+
+A revisão automática bloqueou o disparo pelo gateway porque o envio à
+API direta da OpenAI exige confirmação explícita para o documento e o
+destino. Nenhuma nova tentativa foi aberta nesta verificação.
+
+Às 19h58 de Brasília, após a autorização explícita para o mesmo documento
+e a API direta da OpenAI com `gpt-6.1-terra`, o gateway retornou HTTP 202
+para a retomada pela análise do Markdown. O n8n iniciou a execução 190,
+tentativa 51. Na primeira consulta ao banco, o protocolo estava em
+`analise_markdown`, sem PDF de relatório.
+
+Nova consulta confirmou a execução ativa e a reserva de US$ 3,943500
+para a primeira chamada da tentativa 51. O compromisso conservador
+ficou em US$ 66,189706, com saldo de US$ 9,836446 enquanto a reserva
+estava em aberto.
+
+Às 20h06 de Brasília, a execução 190 continuava ativa e o checkpoint já
+preservava a resposta da chamada 51, referente à página 150. O orçamento
+contabilizava a reserva da chamada 52. A revalidação offline das 23
+revisões preservadas confirmou que o primeiro recorte sem resposta era
+o das páginas 151 e 152. A segunda faixa ainda tinha 14 páginas
+explicitamente pendentes, incluindo a 150. O protocolo seguia sem PDF.
+
+Até as 20h31 de Brasília, a execução 190 também preservou as respostas
+dos recortes 151–152 e 153–156 e abriu a chamada 54 para a página 157.
+Os dois recortes devolveram identificadores sem o `P` que antecede o
+número da página no formato V8. Uma reprodução em memória recuperou o
+formato dos IDs e conferiu os vínculos. A revisão documental continuou
+pendente em 36 fichas do primeiro recorte e 81 do segundo. A reprodução
+manteve as 14 páginas pendentes, com as 129 páginas da primeira faixa
+conferidas. A regra de validação continuou em uso na stack local.
+
+Às 20h54, seis respostas novas da execução 190 estavam preservadas no
+checkpoint. As respostas das páginas 157 e 158 mantiveram suas revisões
+em aberto. A revalidação offline confirmou o fechamento das páginas
+161 e 162, deixando 12 páginas explicitamente pendentes na segunda
+faixa. A chamada 57 começou com o recorte das páginas 163 e 164.
+
+Às 21h04, o checkpoint preservou a resposta das páginas 163 e 164. O
+validador da execução rejeitou 57 IDs com o marcador `P` omitido. A
+correção local repõe o marcador nas fichas e nos vínculos da revisão
+localizada antes da conferência de páginas, evidências e colisões.
+Na reprodução sem rede, as duas páginas passaram e o número de páginas
+explicitamente pendentes caiu de 12 para 10. As primeiras análises e a
+consolidação usaram as validações anteriores.
+
+A suíte Python executada em contêiner teve 699 aprovações e 15 testes
+ignorados por falta de Node.js. Os 32 testes de contrato foram aprovados
+no host com Node.js, assim como as duas suítes da interface. A imagem
+candidata foi construída a partir da imagem da execução 190, com os dois
+arquivos corrigidos, usando as dependências já disponíveis localmente.
+A última chamada do plano, para a página 165, seguia na imagem anterior.
+
+Às 21h27, a execução 190 encerrou em erro de validação, sem PDF. A
+resposta da página 165 atingiu o limite de 128.000 tokens de saída e
+ficou incompleta. O diagnóstico registrou 1.410,902 segundos de duração
+e 17.805 tokens de raciocínio. A tentativa preservou sete respostas
+novas e o checkpoint ficou com 29 revisões. O compromisso conservador
+foi de US$ 65,400112, deixando US$ 10,626040 no teto aprovado.
+
+A reprodução com a imagem candidata fechou as páginas 163 e 164 e
+confirmou dez páginas explicitamente pendentes. O primeiro pedido sem
+resposta completa continua sendo o da página 165. A assinatura deste
+pedido coincide com a da chamada truncada. A retomada reaproveitará
+as respostas guardadas e terá apenas uma nova tentativa desse pedido
+durante o processamento, com o teto cumulativo preservado.
+
+Às 21h30, com as tentativas anteriores encerradas, o renderizador
+local recebeu a imagem candidata. A imagem da execução 190 ficou
+preservada. O hash da configuração da stack foi conferido antes e
+depois da troca. O gateway retornou HTTP 202 para a retomada pelo
+Markdown. O n8n iniciou a execução 192, tentativa 52, e o orçamento
+registrou a reserva de US$ 3,943500 para a chamada 59. O saldo após
+a reserva ficou em US$ 6,682540.
+
+Às 21h53, a execução 192 encerrou em erro de validação. A chamada 59
+atingiu novamente o limite de 128.000 tokens de saída, dos quais 23.600
+eram de raciocínio. A resposta levou 1.410,943 segundos e ficou
+incompleta. O diagnóstico privado é
+`ANV8D-9869410448ce42aeb21c92b22a390c81`. O protocolo continuou sem PDF,
+com 29 revisões preservadas e US$ 66,157300 comprometidos do teto
+cumulativo aprovado. O saldo final verificado foi de US$ 9,868852.
+
+A reprodução na imagem corrigida confirmou 15 blocos em seis recortes,
+com dez páginas explicitamente pendentes. Dois blocos pertencem à página
+165. Os outros 13 ficam nas páginas 150 a 158. O pedido idêntico para
+165 atingiu o limite nas duas tentativas. Para avançar nessa página, o
+fluxo precisa reduzir o escopo da resposta sem dividir unidades da fonte
+nem reduzir as exigências de validação do inventário.
+
+## 29/11/2026 — Limita a saída da revisão localizada e retoma a página 165
+
+A execução 192 reaproveitou o reparo dos identificadores, mas enviou
+novamente o pedido da página 165 com a mesma assinatura da execução 190.
+A causa da interrupção nessa página era o tamanho da resposta. O novo
+pedido delimita a saída a 12 fichas, solicita referências numeradas e
+orienta a fechar subblocos com unidades inteiras. O validador conserva
+cobertura pendente enquanto faltar parte do inventário. A retomada
+prioriza recortes sem resposta completa para aquele conjunto de páginas.
+
+Na reprodução offline, 29 revisões foram revalidadas e a página 165 foi
+selecionada primeiro com nova assinatura e limite de 12 fichas no
+esquema. O teste sintético confirmou que os subblocos podem ser validados
+em chamadas separadas e só concluem a página com cobertura integral.
+A suíte Python passou com 700 testes e 15 ignorados por falta de Node.js.
+Os 32 testes de contrato passaram com Node.js no host, assim como as
+duas suítes da interface.
+
+O renderizador local recebeu a imagem corrigida com a configuração
+conferida por hash e a imagem da execução 192 preservada. Às 22h22 de
+Brasília, o gateway retornou HTTP 202 e o n8n iniciou a execução 194,
+tentativa 53, a partir do Markdown guardado.
+
+Às 22h28, o fluxo salvou a primeira resposta reduzida da página 165.
+A resposta trouxe 12 fichas e quatro passaram com seus blocos. As oito
+restantes passaram pelas checagens de estrutura e citações literais,
+com a conferência de integridade ainda pendente por dois motivos
+registrados no retorno. O modelo pediu os dados do ato anterior ao
+recorte e a confirmação da legenda do identificador após o processo.
+
+A consulta ao Markdown confirmou que o cabeçalho com o dispositivo e o
+início do anexo está na página 161, fora da janela de 163 a 167. Os
+recortes de 150 a 158 também ficaram sem o cabeçalho da página 147.
+Foi preparada uma imagem que inclui essas páginas e localiza os
+cabeçalhos por linha, mantendo a necessidade de comprovar o vínculo com
+cada unidade. A reprodução confirmou os seis recortes e a suíte passou
+com 701 testes Python e 32 contratos no host. A execução 194 continuava
+ativa com a imagem anterior a essa ampliação de contexto.
+
+Às 22h41, três respostas reduzidas estavam preservadas e a página 165
+tinha dez fichas novas validadas. Os 15 blocos originais continuavam
+com pendências. A chamada 63 estava reservada e o saldo livre era de
+US$ 5,208288 no teto vigente.
+
+O responsável autorizou US$ 15 adicionais para concluir o mesmo
+protocolo com o mesmo modelo. O novo teto cumulativo é de
+US$ 91,026152. Sobre a última posição verificada, o saldo autorizado
+equivale a US$ 20,208288 com a reserva em andamento. A execução 194
+mantém o valor carregado no início. A ampliação será aplicada junto com
+a correção de contexto na próxima retomada, preservando o histórico.
+
+Às 22h53, a execução 194 tinha salvo cinco respostas reduzidas da
+página 165. A reprodução das 34 revisões confirmou 16 fichas novas
+validadas nessa página e o fechamento de um dos seus dois blocos. Restaram
+14 blocos em dez páginas. A chamada 65 foi reservada no teto vigente,
+com US$ 4,708808 livres. A página 165 continuava em revisão.
+
+### 29/11/2026 às 23h52 — Contexto salvo para retomada após reinício
+
+O responsável solicitou continuar a execução e registrar a situação
+para recuperar o trabalho se a máquina travar. Na consulta local das
+23h52 de Brasília, a execução 194, tentativa 53, estava ativa na revisão
+da página 158 e o protocolo seguia sem PDF. O checkpoint guardava 43
+respostas de revisão. A última revalidação tinha 656 fichas aprovadas
+e 14 blocos pendentes em dez páginas. O Markdown persistido tem 198
+páginas e é a fonte da retomada.
+
+A conta acumulava US$ 73,522569 incluindo a reserva da chamada 74.
+O saldo livre da tentativa ativa era de US$ 2,503583. O novo teto de
+US$ 91,026152 já foi autorizado para o mesmo protocolo e destino. Nessa
+posição, equivalia a US$ 17,503583 livres após aplicar a ampliação.
+A autorização para usar o mesmo documento na API direta da OpenAI
+com `gpt-6.1-terra` continua válida dentro desse teto.
+
+Após um reinício, consulte o estado real da última tentativa no n8n e
+no banco. Preserve os volumes `miller-full-local-artifacts` e
+`miller-full-local_automacao_miller_diagnostics_data`. Uma chamada
+interrompida pode ter reserva sem resposta gravada. Preserve essa
+reserva e revalide as respostas completas contra o Markdown salvo.
+
+Se a tentativa tiver encerrado e houver pendências, a imagem local
+`miller-full-local-report-renderer:terra-titulos-20261129` está pronta.
+Ela acrescenta os cabeçalhos de 147 e 161 e mantém o esquema de até
+12 fichas na revisão. Preserve a imagem anterior, recrie somente o
+renderizador local com os mesmos arquivos Compose e aplique
+`ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS=91026152` para esse ensaio. Confira
+o hash da configuração, a saúde e o saldo e use **Reprocessar** pelo
+gateway a partir do Markdown. Mantenha o seletor de diagnóstico que
+vincula as análises e a consolidação já reaproveitadas. O PDF só será
+liberado após a conferência final do inventário e das evidências.
+
+### 29/11/2026 às 23h59 — Aplica a correção de contexto e amplia o teto
+
+A execução 194 encerrou às 23h58 por revisão incompleta, sem PDF.
+Guardou 45 respostas de revisão e concluiu com US$ 70,068976
+comprometidos. A reprodução isolada confirmou 656 fichas aceitas e 14
+blocos em dez páginas explicitamente pendentes. A conferência final
+abrange também as páginas compartilhadas 164, 166 e 167.
+
+O renderizador local recebeu a imagem `terra-titulos-20261129` e o
+teto cumulativo aprovado de US$ 91,026152. A imagem da execução 194 foi
+preservada. A configuração foi conferida por hash e o serviço ficou
+saudável. A reprodução revalidou o checkpoint e confirmou que o primeiro
+pedido novo revisa a página 150 com o cabeçalho da página 147.
+
+O gateway retornou HTTP 202 e iniciou a execução 196, tentativa 54, a
+partir do Markdown salvo. Na consulta inicial, o saldo antes da primeira
+reserva era de US$ 20,957176. O monitoramento continua sob o novo teto.
+
+Na consulta de 30/11 às 00h00 de Brasília, a execução 196 estava ativa
+e a chamada 76 tinha reserva de US$ 3,943500. O saldo livre era de
+US$ 17,013676 no teto ampliado. O checkpoint seguia com 45 respostas.
+
+### 30/11/2026 às 00h07 — Primeiro resultado com o contexto ampliado
+
+A chamada 76 salvou 12 fichas da página 150 e a revalidação literal
+aceitou todas. A execução 194 havia deixado 12 fichas do mesmo recorte
+pendentes por falta dos dados do ato. O checkpoint da execução 196
+passou a 46 respostas de revisão e 668 fichas aceitas. O bloco da
+página 150 ainda precisa concluir o restante do inventário. A chamada
+77 ficou reservada e o saldo livre no novo teto era de US$ 16,766709.
+
+Às 00h12, a segunda resposta da página 150 acrescentou 11 fichas e
+fechou seu bloco pendente. Um trecho sobreposto ao inventário preservado
+ficou fora da incorporação. A página ainda precisa fechar a cobertura.
+A reprodução confirmou 679 fichas aceitas, 47 respostas guardadas e 13
+blocos pendentes. A chamada 78 estava em andamento com US$ 16,491835
+livres no teto aprovado.
+
+### 30/11/2026 às 00h16 — Identifica a sobreposição editorial da página 150
+
+A chamada 78 declarou a página 150 analisada. Seu único bloco novo
+era a linha 3, um cabeçalho de edição do Diário Oficial marcado como
+exclusão e sem IDs de ficha. Essa linha já estava dentro do bloco
+conferido que atravessa a fronteira de 149 para 150. A sobreposição
+mantinha a cobertura da página em aberto.
+
+A correção local descarta somente a repetição literal de um cabeçalho
+de edição em uma única linha já abrangida por um bloco com limites
+exatos. Exige unidades excluídas e sem vínculos. A reprodução aceitou
+a cobertura da página 150 e manteve 679 fichas e 13 blocos pendentes.
+A execução 196 continuava com a imagem anterior, no recorte 151–152.
+Os 703 testes Python e os 32 contratos no host passaram. A imagem de
+continuidade `terra-editorial-20261130` ficou pronta para a próxima
+retomada, caso a cobertura da página 150 continue aberta.
+
+### 30/11/2026 às 00h22 — Corrige a lacuna das páginas intermediárias
+
+A chamada 79 validou duas fichas de 151–152 e deixou outras dez
+pendentes. As dez pendências apontaram a página 148 para confirmar o
+vínculo do ato e da decisão. O pedido mandava o cabeçalho da 147 e o
+intervalo de 149 a 154. A página 148 ficou fora da janela.
+
+O renderizador agora inclui as páginas intermediárias entre um
+cabeçalho anterior encontrado e o recorte em revisão. A reprodução
+confirmou o intervalo de 147 a 154 para 151–152 e o de 161 a 167
+para 165. A imagem local `terra-continuacao-20261130` reúne essa
+correção e o tratamento da linha editorial. Os 703 testes Python
+passaram, com 15 contratos ignorados no contêiner por falta de Node.js.
+A imagem fica pronta para a próxima retomada. A execução 196 segue
+ativa com a imagem `terra-titulos-20261129`.
+
+Às 00h29, a execução 196 guardava 50 respostas. Revalidadas com a
+correção preparada, elas totalizavam 681 fichas aceitas e 13 blocos
+pendentes em nove páginas explícitas. A página 150 ficou analisada na
+reprodução. O recorte 151–152 ainda precisava da página 148. A chamada
+81 estava em andamento para 153–156, com US$ 15,736289 livres.
+
+Às 00h43, os recortes das páginas 153–156 e 157 tinham respostas
+preservadas, com as pendências de continuidade ainda abertas na imagem
+em uso. O checkpoint estava com 52 respostas de revisão. A chamada 83
+prosseguia para 158, com US$ 15,135317 livres. A correção que inclui as
+páginas intermediárias permanece pronta para a próxima retomada.
+
+Às 00h50, a primeira resposta da página 158 acrescentou cinco fichas
+validadas. A reprodução com a próxima imagem confirmou 686 fichas
+aceitas, 53 respostas de revisão e 13 blocos abertos em nove páginas
+explícitas. A chamada 84 continuava na página 158, com US$ 14,875297
+livres no teto do ensaio.
+
+### 30/11/2026 às 01h01 — Encerra 196 e retoma com a sequência completa de páginas
+
+A execução 196 encerrou por revisão incompleta, sem PDF. A chamada 85
+guardou a resposta da página 165, com nove fichas ainda pedindo a
+página 162. O pedido tinha enviado o cabeçalho de 161 e as páginas 163
+a 167. O checkpoint guardou 55 respostas e US$ 72,717419 comprometidos.
+O saldo no teto aprovado ficou em US$ 18,308733.
+
+A reprodução com `terra-continuacao-20261130` confirmou 686 fichas
+aceitas, página 150 analisada e 13 blocos em nove páginas explícitas.
+O próximo pedido é 151–152 com contexto contíguo de 147 a 154. Os
+pedidos seguintes também conservam a sequência entre cabeçalho e alvo.
+A recuperação após reinício continua pelo mesmo Markdown e pelos
+mesmos volumes privados identificados no registro anterior.
+
+Às 01h02, o renderizador local ficou saudável com a imagem
+`terra-continuacao-20261130`. A imagem da execução 196 foi preservada,
+e o hash da configuração confirmou o mesmo teto e os mesmos parâmetros
+do protocolo. O gateway retornou HTTP 202. A execução 198, tentativa
+55, retomou o Markdown com 55 respostas guardadas e US$ 18,308733
+disponíveis antes da primeira reserva.
+
+Às 01h09, a primeira resposta da execução 198 com a página intermediária
+148 passou integralmente. O checkpoint guardou 56 respostas e a
+reprodução confirmou 12 fichas novas de 151–152, totalizando 698 fichas
+aceitas. Os blocos dessas páginas ainda precisam completar o inventário.
+A chamada 87 estava ativa com US$ 14,097084 livres.
+
+Às 01h19, três respostas com a janela completa tinham acrescentado
+36 fichas validadas. O checkpoint acumulava 58 respostas e 722 fichas
+aceitas. A revalidação fechou a página 151 e reduziu o inventário alvo
+para 11 blocos em oito páginas explicitamente pendentes. A chamada 89
+passou para a página 152, com US$ 13,567933 livres.
+
+Às 01h29, a página 152 passou na conferência. O checkpoint guardava
+60 respostas e 737 fichas aceitas. Restaram dez blocos em sete páginas
+explicitamente pendentes. A chamada 91 avançou para 153–156 com o
+contexto de 147 a 158, e o saldo livre era de US$ 13,049366.
+
+Às 01h46, a reprodução fechou a página 153 e confirmou 773 fichas
+aceitas. O checkpoint tinha 63 respostas. Restaram oito blocos em seis
+páginas explícitas. A chamada 94 seguia em 154–156 com US$ 12,158733
+livres e o mesmo contexto contínuo.
+
+Às 01h56, a página 154 também ficou validada. A reprodução confirmou
+797 fichas aceitas em 65 respostas guardadas, com seis blocos em cinco
+páginas explícitas. A chamada 96 prosseguia em 155–156. O saldo livre
+era de US$ 11,573936, com a reserva dessa chamada já contabilizada.
+
+Às 02h14, a revalidação fechou a página 155 e confirmou 832 fichas
+aceitas em 68 respostas. Restava um bloco por página em 156, 157, 158
+e 165. A chamada 99 prosseguia na página 156, com US$ 10,544866 livres.
+O checkpoint continua sendo gravado no volume privado.
+
+### 30/11/2026 às 02h20 — Valida a página 156 e recupera falha de conexão
+
+A resposta da chamada 99 fechou a página 156. A reprodução do checkpoint
+confirmou 839 fichas aceitas em 69 respostas. Restaram três blocos, em
+157, 158 e 165. A execução 198 encerrou em 02h19 quando a chamada 100
+falhou na abertura da conexão. O diagnóstico registrou `conexao` em
+`abertura`, sem resposta completa nem métricas de consumo.
+
+O orçamento preservou a reserva de US$ 3,943500 da chamada 100. O
+compromisso conservador ficou em US$ 80,783951, com US$ 10,242201 no
+teto aprovado. A verificação de TLS com o provedor a partir do
+renderizador passou sem enviar documento ou credencial. Uma reprodução
+offline confirmou que o primeiro pedido novo seria a página 157.
+
+O gateway retornou HTTP 202 e a execução 200 retomou o Markdown salvo
+às 02h20. A mesma imagem de continuidade e o mesmo teto permanecem
+ativos. Após um reinício, consulte o estado dessa execução e preserve
+o checkpoint e a reserva da chamada 100.
+
+Às 02h32, duas respostas na execução 200 fecharam a página 157.
+A reprodução confirmou 861 fichas aceitas em 71 respostas guardadas.
+Restavam dois blocos, nas páginas 158 e 165. A chamada 103 prosseguia
+para 158, com US$ 5,669723 livres dentro do teto aprovado.
+
+### 30/11/2026 às 02h51 — Fecha a página 165 e delimita o bloco da 158
+
+A execução 200 encerrou com revisão incompleta da página 158. A página
+165 passou na última resposta, agora com a continuidade de 161 a 167.
+A reprodução confirmou 873 fichas aceitas e 74 respostas guardadas.
+Restou um bloco, na página 158. Antes da nova reserva, o compromisso
+era de US$ 82,327256, com US$ 8,698896 disponíveis no teto autorizado.
+
+As três sobreposições registradas em 158 reutilizavam IDs já vinculados
+a outros intervalos. Os limites literais do bloco em aberto também
+eram repetidos. A correção mantém o bloqueio de IDs duplicados, indica
+que unidades distintas exigem IDs próprios e usa todas as posições
+possíveis para localizar o que ainda carece de revisão. O pedido novo
+destaca 158/L134–L161 e 158/L181–L213, mantendo o intervalo maior como
+contexto para a unidade. A imagem `terra-lacunas-20261130` foi
+reproduzida sem rede sobre o checkpoint. O próximo recorte é 158.
+
+Os 704 testes Python passaram, com 15 contratos ignorados no contêiner
+por falta de Node.js. Às 02h52, a imagem foi aplicada somente ao
+renderizador local, com os volumes e o teto preservados. O gateway
+retornou HTTP 202 e a execução 202, tentativa 57, retomou o mesmo
+Markdown com 74 respostas guardadas. Após eventual reinício, este é
+o ponto mais recente de recuperação, sujeito à consulta do estado real.
+
+### 30/11/2026 às 03h00 — Separa dúvidas de pertinência e pendências técnicas
+
+A execução 202 encerrou às 02h57 com o mesmo bloco da página 158 em
+aberto. O checkpoint passou a 75 respostas. O saldo antes de outra
+reserva ficou em US$ 8,397427, com US$ 82,628725 comprometidos.
+
+A resposta trouxe oito fichas, com as provas técnicas aceitas para as
+fichas de destino pendente. Os blocos vieram marcados como revisados
+com dúvidas de pertinência na lista de pendências técnicas. Três
+ocorrências também reutilizaram IDs de outros intervalos e vieram sem
+ficha nova. Por isso as unidades ficaram fora do inventário aprovado.
+
+O pedido agora orienta usar a linha inicial no sufixo dos IDs de
+fichas novas e guardar as dúvidas de pertinência na justificativa da
+ficha pendente. O inventário revisado exige a lista de pendências
+técnicas vazia. A reprodução sem rede conservou as 873 fichas aceitas
+e mostrou um novo pedido para as duas lacunas da página 158. A imagem
+preparada é `terra-pendencias-20261130`.
+
+Às 03h01, a execução 204, tentativa 58, retomou a página 158 com a
+imagem corrigida, após 704 testes Python aprovados. Os volumes e o
+teto foram preservados e a imagem anterior ficou disponível. Este é
+o ponto mais recente de recuperação após reinício.
+
+### 30/11/2026 às 03h07 — Conclui o protocolo das 198 páginas e verifica o PDF
+
+A execução local 204, tentativa 58, fechou a última lacuna da página
+158 às 03h07 de Brasília. O protocolo chegou a `concluido`, na etapa
+`relatorio_pronto`. A reprodução em modo somente leitura e sem rede
+reutilizou as 76 revisões guardadas, confirmou a cobertura das 198
+páginas e aceitou 884 fichas, com zero blocos pendentes. A validação
+técnica preserva a conferência humana da interpretação regulatória.
+
+O PDF de 20 páginas A4 foi conferido visualmente e baixado pelo endpoint
+autenticado, com HTTP 200 e `application/pdf`. O SHA-256 e os 38.308
+bytes conferiram com o artefato registrado. A mesma rota devolveu HTTP 403
+sem autenticação. A extração confirmou texto dentro dos limites nas 20
+páginas. O PDF resumido apresenta 235 de 722 fichas incluídas ou com
+pertinência pendente. O Markdown do relatório preserva o detalhamento.
+
+O controle de orçamento terminou com 107 chamadas registradas e
+US$ 82,939540 comprometidos, incluindo as reservas mantidas de chamadas
+sem uso informado. Restaram US$ 8,086612 no teto de US$ 91,026152. A
+reprodução e a checagem do PDF não fizeram chamadas adicionais.
+
+Para consultar após reinício, localize o protocolo no painel local
+autenticado com a stack `miller-full-local` e seus volumes existentes. Banco,
+artefatos e checkpoints registram o resultado. Se o painel estiver
+indisponível, confira se a stack e seus volumes foram restaurados
+antes de qualquer reprocessamento. Consulte o [guia da stack local](deploy/full-local/README.md).
+
+O log de eventos do n8n confirma `n8n.workflow.success` às 03h07min32s,
+após o sucesso do nó final `State - Report persisted`. Às 03h13, a
+consulta confirmou zero execuções ativas. A linha interna consultada
+antes da limpeza ainda trazia `running`, com `deletedAt` preenchido.
+Esse estado vem da política `saveDataSuccessExecution: none`, que
+marca o histórico de sucesso para limpeza e mantém a conclusão do
+protocolo no banco da aplicação. Nenhum reprocessamento é necessário.

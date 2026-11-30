@@ -14,6 +14,15 @@ from .analysis_checkpoint import encode
 REF = "$evidencia"
 FIELD_REF = "$campo"
 SHARED_FIELDS = v.FIELDS | v.ARRAYS | {"campos_adicionais"}
+_DOCUMENTARY_ARRAY_FIELDS = {
+    "entidades": {"nome", "cnpj", "endereco", "municipio", "uf", "pais", "codigo_unidade",
+                  "autorizacao", "autorizacao_especial"},
+    "peticoes": {"assunto", "motivo"},
+    "apresentacoes": {"registro", "descricao", "validade"},
+}
+_RESERVED_ADDITIONAL_FIELDS = {
+    "estado", "valor", "evidencias", "pagina", "trecho_literal", "trecho_ref", "conferencia_integridade",
+}
 MAX_EXPANDED_BYTES = 8 * 1024 * 1024
 INSTRUCTIONS = """Transporte compacto, sem alterar o conteúdo exigido pelo V8.
 As fichas concluídas chegam por índice e permanecem integrais e imutáveis no servidor.
@@ -320,42 +329,57 @@ def rejected_view(result, data):
         return quarantine(restored)
 
 
-def expand_fields(result, pages, window):
+def expand_fields(result, pages, window, *, allow_opaque_ids=False, allow_nested_fields=False):
     """Restaura campos integrais sem herança nem referências entre chamadas."""
     pool = result.get("campos_compartilhados", {})
     if not isinstance(pool, dict):
         _fail("dicionario_campos_invalido", "/campos_compartilhados", pool, "Dicionário local C1, C2... de valores integrais.")
+    id_pattern = r"[A-Za-z][A-Za-z0-9]{0,31}" if allow_opaque_ids else r"C[1-9][0-9]{0,5}"
     for cid, value in pool.items():
-        if (not isinstance(cid, str) or not re.fullmatch(r"C[1-9][0-9]{0,5}", cid)
-                or not isinstance(value, (dict, list))
+        if (not isinstance(cid, str) or not re.fullmatch(id_pattern, cid) or not isinstance(value, (dict, list))
                 or any(FIELD_REF in item for _, item in v._walk_paths(value))):
             _fail("campo_compartilhado_invalido", "/campos_compartilhados", cid,
-                  "Valor integral de campo, sem referências $campo encadeadas.")
+                  "ID local válido e valor integral de campo, sem referências $campo encadeadas.")
         if window is not None:
             v._evidence(value, pages, window, path="/campos_compartilhados/" + cid)
     raw = {key: value for key, value in result.items() if key != "campos_compartilhados"}
     total = len(v._json(raw))
-    replacements = {}
+    replacements = []
+    expected = "Referência local conhecida como valor integral de um campo permitido da ficha."
     for path, item in v._walk_paths(raw):
         if FIELD_REF not in item:
             continue
         cid = item[FIELD_REF]
         parts = path.split("/")
-        if (set(item) != {FIELD_REF} or not isinstance(cid, str) or cid not in pool
-                or not isinstance(raw.get("registros"), list)
-                or len(parts) != 4 or parts[1] != "registros" or not parts[2].isdigit()
-                or parts[3] not in SHARED_FIELDS):
-            _fail("referencia_campo_invalida", path, item,
-                  "Referência local conhecida como valor integral de um campo permitido da ficha.")
-        total += len(v._json(pool[cid]))
+        value = pool.get(cid) if isinstance(cid, str) else None
+        field = parts[-1]
+        record_field = len(parts) == 4 and field in SHARED_FIELDS
+        array_field = len(parts) == 6 and field in _DOCUMENTARY_ARRAY_FIELDS.get(parts[3], ())
+        additional_field = (len(parts) == 5 and parts[3] == "campos_adicionais"
+                            and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", field)
+                            and field not in _RESERVED_ADDITIONAL_FIELDS)
+        nested_field = (allow_nested_fields and (array_field or additional_field) and isinstance(value, dict)
+                        and {"estado", "valor", "evidencias"} <= value.keys())
+        if (set(item) != {FIELD_REF} or value is None
+                or not isinstance(raw.get("registros"), list) or not (record_field or nested_field)
+                or parts[1] != "registros" or not parts[2].isdigit()):
+            _fail("referencia_campo_invalida", path, item, expected)
+        record_index = int(parts[2])
+        if array_field and not isinstance(raw["registros"][record_index].get(parts[3]), list):
+            _fail("referencia_campo_invalida", path, item, expected)
+        total += len(v._json(value))
         if total > MAX_EXPANDED_BYTES:
             _fail("expansao_excessiva", path, None, "Resultado expandido dentro do orçamento de validação.")
-        replacements[path] = pool[cid]
+        replacements.append((record_index, parts[3:], value))
     # Copiar somente após conferir a amplificação de todas as referências.
     restored = copy.deepcopy(raw)
-    for path, value in replacements.items():
-        _, _, index, field = path.split("/")
-        restored["registros"][int(index)][field] = copy.deepcopy(value)
+    for record_index, field_path, value in replacements:
+        destination = restored["registros"][record_index]
+        if len(field_path) > 1:
+            destination = destination[field_path[0]]
+        if len(field_path) == 3:
+            destination = destination[int(field_path[1])]
+        destination[field_path[-1]] = copy.deepcopy(value)
     return restored
 
 

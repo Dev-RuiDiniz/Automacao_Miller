@@ -1,6 +1,6 @@
 # ROADMAP.md — plano de execução da Automação Miller
 
-**Atualizado em:** 26 de novembro de 2026
+**Atualizado em:** 30 de novembro de 2026
 **Objetivo:** transformar o estado atual em uma operação segura, validada e aceita pelo responsável operacional.
 
 ## VPS do cliente — verificada em 21/11/2026
@@ -48,6 +48,160 @@ A VPS não foi consultada durante esta atualização de código.
 A implantação na VPS e a retomada do documento do cliente permanecem pendentes.
 
 ## Leitura em um minuto
+
+**30/11/2026 — PDF das 198 páginas concluído no ambiente local.** Às
+03h07, a execução 204 concluiu o protocolo e registrou o PDF de 20 páginas
+no painel. A reprodução sem rede confirmou 884 fichas tecnicamente
+validadas, cobertura de 198 páginas e zero blocos pendentes. O download
+autenticado passou e o arquivo conferiu com o SHA-256 registrado. O teto
+cumulativo de US$ 91,026152 terminou com US$ 82,939540 comprometidos e
+US$ 8,086612 disponíveis. Consulte o registro de conclusão no [LOG.md](LOG.md).
+
+**29/11/2026 — Revisão localizada no ensaio Terra.** O responsável aprovou
+manter as duas análises e a consolidação inicial, reaproveitar os blocos
+validados e revisar só os pendentes em chamadas extras. O novo ciclo tem
+teto de US$ 20, além dos US$ 46,026152 já comprometidos. A validação integral
+segue obrigatória antes da geração do PDF único.
+
+A execução 181 ficou interrompida sem PDF. Na revalidação offline das
+quatro respostas armazenadas, a cobertura fechou as páginas 121 a 124
+e restaram 27 páginas pendentes. Os quatro vínculos com as solicitações
+originais foram gravados e conferidos no checkpoint. Em 29/11, a execução
+183 retomou a API direta para revisar esses recortes, começando pelas
+páginas 115 a 120. O saldo antes da primeira nova reserva era de US$ 14,69.
+
+A execução 183 preservou 12 respostas novas e encerrou sem PDF. A correção
+de limites ambíguos e rascunhos com limites nulos, conferida em replay,
+reduziu as pendências reproduzidas para 19 páginas. A execução 185 usa a
+imagem corrigida, os mesmos checkpoints e o teto cumulativo aprovado.
+O responsável autorizou mais US$ 10 durante essa tentativa. A próxima
+retomada usa o teto cumulativo de US$ 76,026152 para o mesmo protocolo.
+Em 29/11, a execução 187 retomou as 14 páginas pendentes em oito recortes
+que mantêm juntas as páginas dependentes. A primeira faixa já passou
+na validação final. Na consulta local posterior de 29/11, o n8n registrou
+a execução como `crashed` e o protocolo seguia sem PDF. A revalidação
+offline recuperou 22 revisões, incluindo a resposta nova da página 150,
+e confirmou que o primeiro recorte ainda precisa revisar essa página.
+Após a autorização explícita para esse documento e para a API direta
+da OpenAI, a execução 190 (tentativa 51) retomou o Markdown às 19h58
+de Brasília, com US$ 13,779946 disponíveis antes da primeira reserva.
+Na consulta inicial, a análise estava em andamento e o PDF continuava
+pendente da validação da cobertura integral.
+Às 20h06, a execução tinha salvo a primeira resposta da retomada e iniciado
+a revisão das páginas 151 e 152. A reprodução offline ainda apontava
+14 páginas explicitamente pendentes na segunda faixa, incluindo a 150.
+Às 21h27, a execução 190 encerrou sem PDF após a resposta da página 165
+atingir o limite de saída. O checkpoint preservou 29 revisões. A
+revalidação com a correção dos IDs fechou 163–164, além do avanço já
+validado em 161–162. Restam dez páginas explicitamente pendentes.
+O saldo antes de uma nova chamada é de US$ 10,626040.
+Às 21h30, a execução 192 retomou o checkpoint com o renderizador
+corrigido e reservou a nova chamada da página 165.
+Às 21h53, a execução 192 encerrou no mesmo limite de saída, sem PDF.
+Restam 15 blocos em seis recortes que cobrem dez páginas, incluindo dois
+blocos na página 165. O saldo no teto aprovado ficou em US$ 9,868852.
+A revisão da página 165 precisa de um escopo de resposta menor, com
+os limites e vínculos documentais preservados.
+Às 22h22, a execução 194 retomou o Markdown com pedidos de até 12 fichas
+por resposta de revisão localizada. A reprodução sem rede confirmou
+que a página 165 recebeu prioridade com um pedido de assinatura nova.
+A primeira rodada de respostas reduzidas preservou dez fichas novas da
+página 165. A imagem com o contexto dos atos das páginas 147 e 161 está
+validada offline e pronta para a próxima retomada. O responsável
+autorizou mais US$ 15 e elevou o teto cumulativo a US$ 91,026152. A
+execução 194 usa o teto carregado no seu início.
+Às 22h53, a revalidação confirmou 16 fichas novas e o fechamento de um
+dos dois blocos da página 165. Restavam 14 blocos em dez páginas.
+Às 23h52, a execução 194 revisava a página 158, com 43 respostas e 656
+fichas validadas na última reprodução. A instrução de recuperação após
+reinício e o teto autorizado estão no registro correspondente do LOG.
+Às 23h59, a execução 196 retomou as 45 respostas do checkpoint com a
+imagem que inclui os cabeçalhos anteriores e o teto de US$ 91,026152.
+Na reprodução, a primeira chamada nova revisava a página 150 com o
+cabeçalho da página 147. A geração do PDF segue pendente da cobertura.
+Na madrugada de 30/11, o contexto adicional permitiu validar 23 fichas
+da página 150. A reprodução com o tratamento do cabeçalho editorial
+fechou a cobertura da página. A imagem `terra-continuacao-20261130`
+também inclui as páginas intermediárias até os recortes, como a 148
+para 151–152, e está pronta para a próxima retomada.
+Às 01h02, a execução 198 retomou o Markdown com essa imagem, 55
+respostas preservadas e US$ 18,308733 disponíveis antes da reserva.
+A reprodução fechou a página 150 e confirmou 13 blocos em nove
+páginas explícitas. O primeiro recorte novo usa 147–154 para 151–152.
+Às 01h19, a sequência completa permitiu fechar a página 151. O
+checkpoint somava 722 fichas e 58 respostas guardadas, com 11 blocos
+em oito páginas explícitas. A execução seguia na página 152.
+Às 01h29, a página 152 também passou. Restavam dez blocos em sete
+páginas explícitas e a execução avançou para 153–156. O checkpoint
+guardava 60 respostas e 737 fichas aceitas.
+Às 01h46, a página 153 também passou. Restavam oito blocos em seis
+páginas explícitas. A execução seguia em 154–156, com 773 fichas e 63
+respostas guardadas.
+Às 01h56, a página 154 passou na validação. Restavam seis blocos em
+155, 156, 157, 158 e 165, com 797 fichas aceitas e 65 respostas guardadas.
+Às 02h14, a página 155 passou. Restavam quatro blocos, um em cada uma
+das páginas 156, 157, 158 e 165, com 832 fichas aceitas e 68 respostas.
+Às 02h20, a página 156 ficou validada. Restavam três blocos, nas páginas
+157, 158 e 165, com 839 fichas aceitas. A execução 200 retomou as 69
+respostas após uma falha de abertura de conexão na execução 198.
+Às 02h32, a página 157 passou. Restavam dois blocos, nas páginas 158 e
+165, com 861 fichas aceitas e 71 respostas salvas.
+Às 02h51, a página 165 passou. Restou apenas um bloco na página 158,
+com duas lacunas de cobertura e 873 fichas aceitas. A imagem local
+`terra-lacunas-20261130` prioriza essas linhas e mantém as validações.
+Às 02h52, a execução 202 retomou o checkpoint com essa imagem e o
+mesmo teto aprovado. O recorte pendente continuava na página 158.
+Às 03h01, a execução 204 retomou a única página pendente com as
+instruções que separam pertinência e pendências técnicas. O checkpoint
+guardava 75 respostas e 873 fichas aceitas.
+
+**29/11/2026 — Ensaio local autorizado com GPT-6.1 Terra.** O teste usa
+o Markdown salvo pelo fluxo da API direta e mantém duas análises em
+sequência e uma consolidação. O teto cumulativo do protocolo é de
+US$ 30. A conclusão depende da geração e checagem do PDF real.
+A execução 165 encerrou após a terceira resposta sem complementos nem
+síntese. O ensaio foi interrompido com US$ 23,54 comprometidos, pois o
+saldo não cobre uma nova sequência equivalente com a reserva final.
+O responsável autorizou US$ 30 adicionais. A execução 167 retomou o
+Markdown salvo com teto cumulativo de US$ 53,538607 e orientação para
+localizar pendências em blocos com limites literais próprios.
+As análises das execuções 173 e 175 foram recuperadas e revalidadas sem
+refazer as chamadas. A consolidação 179 encerrou com 29 de 36 páginas
+pendentes. O PDF real continua bloqueado pela cobertura. O ensaio
+local ficou sem tentativa ativa, com US$ 7,51 disponíveis no teto.
+
+**28/11/2026 — Anvisa V8 Luna em sequência.** A implementação analisa as duas
+faixas em ordem, valida as respostas e pede a síntese que integra o PDF único.
+O corte por tamanho e densidade de identificadores distribui a carga entre
+as duas faixas. A consolidação recebe localizadores para evidências longas
+já verificadas, e a API direta reserva mais capacidade para análises densas
+e para fechar pendências.
+O complemento de desenvolvimento aceita `OPENAI_API_KEY` para chamar o
+`gpt-6-luna` direto. Um teste na stack local recebeu a primeira resposta da
+OpenAI e parou na validação de citações com quebras de linha. O renderizador
+agora recupera o trecho original da página quando existe uma única versão
+literal e a diferença é só de espaçamento. As evidências das fichas e do
+inventário usam referências a linhas numeradas para vincular página e trecho
+à fonte, incluindo os limites dos blocos. Intervalos podem incluir linhas
+vazias e atravessar páginas consecutivas enviadas. Limites válidos permitem
+recuperar a lista de páginas omitida. Uma fronteira compartilhada pode ser
+recuperada com evidência da unidade e limite vizinho conferidos na fonte.
+Se alguma faixa declarar cobertura incompleta, a chamada de consolidação
+leva as pendências e as páginas da fonte necessárias para fechar a revisão.
+Blocos já verificados podem ser preservados quando a fronteira de uma
+página compartilhada é comprovada no Markdown e seus vínculos são distintos.
+As análises distinguem páginas-alvo e contexto. Um pedido isolado por
+páginas já enviadas deixa a faixa pendente para essa mesma consolidação.
+O renderizador normaliza acentos nos identificadores de ficha e corrige
+uma página divergente quando a origem é única e evidenciada. Um inventário
+sem estado explícito segue como pendente quando o bloco declara pendências.
+O teste sintético no renderizador com a API direta confirmou três chamadas e
+um PDF único. O teste pela landing desde o upload segue pendente.
+Na stack local, a homologação do documento real com Luna permanece
+bloqueada. Em 28/11/2026, a execução 151 terminou com evidência de origem
+ambígua na primeira análise. O protocolo não tinha PDF de relatório
+nem tentativa ativa na checagem. Uma validação com outro modelo da API
+direta requer autorização para o documento.
 
 **26/11/2026 — Limite do PDF Anvisa V8.** O renderizador gera uma versão
 resumida quando o conteúdo excede 20 páginas. As fichas integrais permanecem
@@ -1523,12 +1677,12 @@ foi enviado.
     Responsáveis: responsável técnico e operador. Teste PDF inválido/sem texto, falha do conversor, falha de lote Ollama, falha de validação, renderização, armazenamento, duplicidade, reenvio e recuperação de processo parado. Confirme que erro não vira “informação ausente”, que tentativa repetida não duplica trabalho e que o download do PDF exige conclusão e sessão válida.
 
 12. **Homologar os caminhos com documentos autorizados.**
-    Responsáveis: responsável técnico, operador e representante indicado pelo cliente. No v2 da VPS, repetir primeiro o fixture sintético após corrigir as falhas de interpretação e estrutura; depois avaliar o PDF de 142 páginas em janela autorizada, sem duplicar protocolo. No V8 local, retomar o documento de 198 páginas pelo mesmo protocolo e checkpoint, após conferência dos acessos e confirmação de **Reprocessar**. Em ambos, conferir cobertura, fatos, evidências, duração e qualidade; registrar aceite e limitações. O V8 ainda não tem relatório final homologado.
+    Responsáveis: responsável técnico, operador e representante indicado pelo cliente. No v2 da VPS, repetir primeiro o fixture sintético após corrigir as falhas de interpretação e estrutura; depois avaliar o PDF de 142 páginas em janela autorizada, sem duplicar protocolo. No V8 local, a execução 204 concluiu o documento de 198 páginas e passou nas verificações técnicas de cobertura e download. A conferência humana dos fatos e da interpretação regulatória e o aceite operacional permanecem pendentes.
 
 ### P2 — melhorar segurança e desempenho depois da estabilidade
 
 13. **Medir o desempenho com carga controlada.**
-    O modelo qwen2.5:3b executa em CPU numa VPS compartilhada de 2 vCPU. A segunda tentativa do PDF de 142 páginas foi interrompida após cerca de 26 minutos, ainda na análise por lotes. O V8 implementa grupos adaptativos e até duas chamadas concorrentes para lotes independentes; a branch registra benchmark controlado sem regressão, mas o relatório real completo ainda não foi concluído. Meça tempo e RAM em PDFs curtos e longos e confirme duração, custo e qualidade em ponta a ponta. Depois de aprovar endpoint NVIDIA de produção, compare primeiro com fixture sintético. Não envie documento real à API Trial nem aumente o paralelismo além do limite implementado sem medição.
+    O modelo qwen2.5:3b executa em CPU numa VPS compartilhada de 2 vCPU. A segunda tentativa do PDF de 142 páginas foi interrompida após cerca de 26 minutos, ainda na análise por lotes. O V8 implementa grupos adaptativos e até duas chamadas concorrentes para lotes independentes. A branch registra benchmark controlado sem regressão e o ensaio local com Terra concluiu o PDF de 198 páginas em 30/11. Meça tempo e RAM em PDFs curtos e longos e confirme duração, custo e qualidade em ponta a ponta. Depois de aprovar endpoint NVIDIA de produção, compare primeiro com fixture sintético. Não envie documento real à API Trial nem aumente o paralelismo além do limite implementado sem medição.
 
 14. **Reduzir exposição da landing.**
     Avalie remover o token legado aceito por URL, adicionar limitação de tentativas no login e no upload, proteção CSRF e níveis de acesso quando houver necessidade operacional. Preserve o túnel local do n8n.

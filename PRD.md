@@ -17,6 +17,9 @@ O caminho ativo recebe documentos pela landing privada e mantém os arquivos no
 volume Docker e os metadados no PostgreSQL. O Google Drive permanece apenas nos
 exports históricos; não é parte da entrada nem do processamento atual.
 
+O ambiente de desenvolvimento também pode chamar o GPT-6 Luna diretamente
+pela API da OpenAI usando os créditos da organização de API do desenvolvedor.
+
 O sistema deve receber novos documentos PDF pelo gateway de upload, converter cada documento para Markdown paginado, analisar todas as páginas em lotes e gerar um relatório técnico em Markdown e PDF. O PostgreSQL mantém os metadados e os estados; o volume privado do Docker guarda os arquivos. O painel autenticado libera o download do PDF assim que o workflow conclui o processamento e armazena o arquivo. O sistema confere automaticamente cobertura de páginas e referências literais; a revisão humana permanece opcional e uma referência pendente não bloqueia a conclusão operacional.
 
 A IA deve atuar como ferramenta de apoio técnico à leitura, classificação, organização e geração de relatórios. O sistema deve produzir uma análise automatizada com linguagem e estrutura de especialista sênior, sem se apresentar como autoridade regulatória, advogado, médico ou responsável técnico, nem emitir decisão jurídica, médica ou regulatória definitiva.
@@ -178,13 +181,15 @@ novo artefato/hash e exige nova validação, preservando a fonte anterior para a
 
 A análise local usa Ollama. A configuração `ANVISA_REPORT_PROVIDER=openrouter`
 seleciona o Anvisa V8, com GPT-6 Luna (`openai/gpt-6-luna`) fixado no Compose.
-Ambos usam o [V8 autossuficiente](prompts/chatgpt-anvisa-pdf-v8-autossuficiente.txt)
-inalterado. O Markdown paginado persistido é a única fonte documental em ambos
-os caminhos. No modo OpenRouter não são enviados o PDF bruto, o protocolo, o
-nome do arquivo ou credenciais no conteúdo da solicitação. A integração usa
-blocos de páginas, permite recuperar contexto e valida cobertura, evidências
-literais e reconciliação dos registros. Saída incompleta ou inválida bloqueia
-o relatório V8. A aplicação produz PDF técnico com resumo, resultados por categoria,
+Para desenvolvimento, o [complemento local da OpenAI](deploy/full-local/README.md#api-direta-da-openai)
+usa `gpt-6-luna` com chave de API própria. Os dois provedores usam o
+[V8 autossuficiente](prompts/chatgpt-anvisa-pdf-v8-autossuficiente.txt) nas análises.
+O Markdown paginado persistido é a única fonte documental. O conteúdo enviado
+ao modelo contém apenas dados necessários à análise e à síntese, com referências
+às páginas e fichas. O corpo da solicitação exclui o PDF bruto, o nome do arquivo,
+o protocolo e as credenciais. A aplicação valida cobertura, evidências literais e
+reconciliação dos registros. Saída incompleta ou inválida bloqueia o relatório V8.
+A aplicação produz PDF técnico com resumo, resultados por categoria,
 fichas e pendências, bem como Markdown de consulta e ZIP interno da mesma
 revisão contendo PDF, JSONL, cobertura e verificação. A aprovação humana de um
 PDF anterior não homologa novas respostas do modelo ou da API.
@@ -200,10 +205,10 @@ evidências literais e reconciliação do inventário.
 Se uma evidência V8 falhar, registrar em armazenamento privado o bloco enviado,
 a resposta rejeitada, o ID do registro, o caminho do campo, a página, o trecho
 e o motivo específico, vinculados ao hash da fonte, protocolo, tentativa e
-execução. A chamada de correção deve receber esse diagnóstico e a resposta
-anterior, mantendo o limite de uma correção por grupo de resposta. Diferenças apenas de
-espaços ou quebras continuam rejeitadas pela conferência literal. O histórico
-exibe somente página, motivo e referência de diagnóstico; os detalhes
+execução. No Terra incremental, a chamada de correção recebe esse diagnóstico
+e a resposta anterior, com limite de uma correção por grupo. Nesse caminho,
+diferenças de espaços ou quebras continuam rejeitadas pela conferência literal.
+O histórico exibe somente página, motivo e referência de diagnóstico. Os detalhes
 documentais ficam disponíveis ao operador do ambiente, sem endpoint público.
 Os identificadores internos não são enviados ao provedor. Falha ao preservar
 o diagnóstico interrompe a análise como erro de armazenamento.
@@ -1017,9 +1022,10 @@ O MVP poderá ser considerado entregue quando:
 4. o Markdown possuir metadados, hash e marcadores de página;
 5. o Markdown for persistido e associado ao PDF de origem;
 6. a análise usar somente o Markdown paginado persistido como fonte documental;
-7. o provedor configurado processar o conteúdo; na opção OpenRouter, usar
-   Terra, o V8 aprovado e apenas o Markdown documental autorizado; uma futura
-   opção NVIDIA exige licença de produção e permissão para o tipo de dado;
+7. o provedor configurado processar o conteúdo. No Anvisa V8 com Luna, analisar
+   sequencialmente as duas faixas do Markdown autorizado, validar cada resposta
+   e gerar a síntese final com os resultados validados. Uma futura opção NVIDIA
+   exige licença de produção e permissão para o tipo de dado;
 8. todas as páginas forem analisadas e os achados temporários forem consolidados;
 9. o relatório for gerado;
 10. o relatório for convertido para PDF;
@@ -1127,21 +1133,211 @@ Persistência PostgreSQL, deduplicação por SHA-256, controle de tentativas,
 reconciliação, classificação de erros e download autenticado somente após
 `concluido` continuam obrigatórios.
 
-## Modelo Anvisa V8 no OpenRouter
+## Análise e síntese Anvisa V8 com Luna
 
-No provedor OpenRouter, a stack Docker do sistema usa somente GPT-6 Luna.
-O Markdown paginado é dividido em duas faixas contíguas,
-com até duas páginas de sobreposição por lado. A página de início da unidade
-determina a parte responsável pela ficha. Um documento de uma página exige uma
-chamada. O índice de ocorrências literais orienta a leitura sem decidir
-pertinência ou situação regulatória.
+O renderizador divide o Markdown paginado persistido em duas faixas contíguas,
+com até duas páginas de sobreposição por lado. Quando encontra identificadores
+de processo, usa o tamanho do texto e a quantidade de identificadores distintos
+por página para equilibrar a carga. Um novo ponto de corte pode reduzir a
+diferença no número de identificadores sem aumentar muito a maior entrada.
+A página de início da unidade
+determina a parte responsável pela ficha. O renderizador aguarda e valida a
+resposta da primeira análise antes de enviar a segunda faixa. Para um documento
+de uma página, há apenas uma faixa de análise. O índice de ocorrências literais
+agrupa os identificadores por página e linha, preservando inclusive repetições.
+Ele orienta a leitura sem decidir pertinência ou situação regulatória.
+
+Cada análise recebe a lista de páginas-alvo, páginas enviadas e páginas de
+contexto. Se a resposta contiver apenas um pedido por páginas já enviadas,
+a faixa fica pendente para a chamada final. O renderizador valida a cobertura
+da faixa na consolidação antes de gerar o PDF.
+
+O Luna usa referências às linhas numeradas para as evidências das fichas e
+do inventário, inclusive para indicar o início e o fim dos blocos. Cada
+linha textual enviada exibe a referência completa de página e linha. Um
+intervalo de evidência pode atravessar páginas consecutivas enviadas.
+O renderizador recupera o trecho literal de cada página do Markdown,
+confere a ordem dos limites e valida as páginas permitidas antes da síntese.
+A entrada indica o primeiro e o último número textual de cada página
+enviada para facilitar a localização das referências na fonte.
+Referência inválida interrompe a tentativa com diagnóstico nos blocos
+revisados, na consolidação ou se o escopo não puder ser comprovado. Nas
+análises iniciais, um rascunho com referência inválida pode ser descartado
+quando todo seu escopo pertence a
+páginas já declaradas pendentes e há evidência numerada independente que
+comprova o escopo. O diagnóstico identifica o descarte. A terceira
+chamada deve conferir novamente essas páginas na fonte.
+Um intervalo invertido de unidade pendente só pode seguir para essa
+revisão quando os dois extremos textuais estão na mesma página da
+unidade, dentro dos limites comprovados do bloco, e há uma citação
+ordenada da própria unidade que comprova o escopo. A ordem recebida
+fica registrada no diagnóstico.
+Em um bloco inicial pendente, um separador sem texto pode ter como
+limite a linha textual anterior se o bloco e a unidade comprovarem o
+mesmo trecho e a fonte confirmar que entre eles só havia formatação.
+O bloco continua pendente. Se não houver prova para recuperar o limite
+textual, o rascunho pode ser separado sob os mesmos critérios de
+escopo pendente comprovado.
+
+Uma evidência pode atravessar linhas vazias quando o intervalo ainda contém
+texto documental. Se a lista de páginas de um bloco for omitida, o
+renderizador a deriva de limites válidos em ordem, desde que todas as
+páginas do intervalo tenham sido enviadas.
+Uma página omitida na fronteira entre blocos pode ser recuperada da fonte
+quando uma evidência da unidade comprova a linha do limite e o bloco vizinho
+tem um limite válido, sem sobreposição, na mesma página.
+
+Antes de validar a resposta, o renderizador remove acentos dos sufixos dos
+identificadores de ficha e atualiza os vínculos de evento no inventário e
+na síntese. A lista de origens inclui todas as páginas citadas na ficha,
+inclusive páginas de contexto quando a fonte comprova o vínculo com a
+unidade. A página do identificador só é corrigida quando diverge da
+única origem declarada, todas as evidências apontam para essa origem e
+ambas as páginas pertencem à faixa-alvo. Os dados e as evidências seguem
+pela validação literal. Colisão ou vínculo ambíguo interrompe a tentativa
+com diagnóstico.
+
+Quando uma resposta traz o texto da citação, o renderizador pode recuperá-lo
+da página indicada se a diferença for apenas de espaços, tabulações ou
+quebras de linha. Quando a busca encontra uma única versão literal, o trecho
+original do Markdown substitui a citação na resposta e passa pela conferência
+literal. A falta de correspondência ou a existência de versões literais
+distintas mantém a rejeição e o diagnóstico. A recuperação é local e preserva
+a ordem e o número de chamadas ao modelo.
 
 O modelo retorna JSON estruturado com todo o contrato V8, incluindo justificativa
 nas fichas completas, IDs no inventário e observações de cobertura de até
-96 caracteres. O renderizador valida cobertura e citações por parte e só gera
-um PDF e um pacote de verificação quando todas as partes passam. Uma falha
-encerra a tentativa sem chamada extra. O modo Luna não reutiliza nem migra
-checkpoints Terra. Esses checkpoints permanecem guardados para auditoria.
+96 caracteres. A API recebe o esquema do transporte no formato de resposta e o
+renderizador confere cobertura, inventário e evidências na fonte.
+Campos integrais idênticos de fichas podem usar referências ao
+dicionário da própria resposta. O renderizador expande esses campos
+antes das verificações e conserva a forma integral no relatório.
+Após a conferência das duas respostas, a chamada final recebe
+ambas as análises. Evidências longas já verificadas seguem por página e
+localizador nessa chamada. O renderizador conserva os trechos literais para
+o relatório e para a verificação. Quando houver páginas com revisão incompleta, a mesma
+chamada também recebe o Markdown dessas páginas e o contexto necessário para
+fechar a cobertura e o inventário. A página que dois blocos compartilham
+continua em revisão. O bloco já conferido pode ser mantido se seus limites
+e os do bloco pendente forem únicos, delimitarem trechos distintos na
+fonte e seus vínculos de fichas forem independentes. O complemento não
+pode se sobrepor ao inventário preservado. Se um bloco inicial vier sem estado de
+revisão e declarar pendências válidas, o renderizador o trata como
+pendente para a consolidação. Uma ficha com evidência verificada e vínculo
+ausente no inventário é preservada. As páginas necessárias para resolver o
+vínculo passam pela conferência na chamada final. Rascunhos
+com evidência inválida em páginas declaradas pendentes só podem entrar no
+resultado por meio de nova conferência da fonte na consolidação.
+Se uma ficha inicial tiver páginas de origem incompatíveis com suas
+citações numeradas, ela também pode ser encaminhada para essa conferência
+quando todas as citações couberem no trecho de uma única unidade vinculada
+do inventário pendente. A página de início continua sujeita à revisão.
+Se a página do ID de uma ficha pendente estiver fora das origens declaradas,
+o rascunho também pode seguir para revisão. Isso exige que a página do ID
+e as origens já estejam pendentes e que evidências numeradas e um vínculo
+único no inventário comprovem as origens. O renderizador não atribui
+uma página inicial ao rascunho.
+Um bloco inicial marcado como revisado volta a ficar pendente quando
+seus vínculos ficaram incompletos pelo descarte de fichas de páginas
+pendentes e cada vínculo e trecho podem ser comprovados em uma única unidade.
+Os IDs seguem reservados para a conferência na terceira chamada.
+
+A cobertura integral e os complementos passam pela validação antes da geração
+do PDF. Cada análise conclui as verificações permitidas pelo Markdown enviado
+e preserva divergências e ausências documentais como ressalvas fundamentadas.
+Uma pendência deve ficar no menor bloco demonstrável por limites literais.
+Blocos distintos podem compartilhar páginas quando seus intervalos de linhas
+são independentes e nenhuma unidade é dividida.
+As chamadas que recebem Markdown numerado incluem grupos de leitura de até
+seis páginas contíguas. Os grupos organizam a conferência dentro da mesma
+resposta e as linhas da fonte determinam as fronteiras de cada unidade.
+Se a terceira chamada tiver complementos, cada parte afetada devolve sua
+revisão. No Luna, uma lacuna técnica remanescente fica no bloco e nas páginas
+afetadas, mantém a resposta no diagnóstico e interrompe a tentativa.
+A síntese cita IDs de fichas incluídas ou pendentes e integra o PDF único e o
+relatório Markdown.
+As fichas e evidências validadas permanecem no relatório e no pacote de
+verificação. A conferência dos IDs confirma o vínculo com as fichas, e a
+interpretação permanece sujeita à conferência humana.
+
+Na API direta da OpenAI, as análises densas e a consolidação com pendências
+dispõem de esforço e limite de saída maiores. As métricas disponíveis
+ficam registradas na cobertura ou no diagnóstico privado.
+As análises diretas densas e a consolidação com pendências usam a
+Responses API com o mesmo modelo. As análises densas usam esforço
+`xhigh` no Luna e `max` no ensaio Terra. A consolidação com pendências
+usa `max`. A requisição fica aberta até o evento de conclusão, chega em streaming
+e mantém a persistência da resposta desativada. Somente o resultado
+integral do evento final segue para validação.
+O orçamento de saída dessas chamadas pode chegar a 128.000 tokens,
+incluindo o raciocínio e a resposta. Uma resposta truncada interrompe
+a tentativa e fica identificada no diagnóstico privado.
+Essas chamadas podem esperar até 900 segundos sem atividade, limitadas
+ao tempo restante do prazo total configurado. Se houver falha
+de transporte, o diagnóstico privado registra a fase e a categoria da
+falha. A tentativa é interrompida sem repetir a chamada no mesmo processamento.
+
+Uma falha interrompe a sequência e impede o registro de relatório concluído.
+A retomada Luna reutiliza o Markdown persistido e refaz as fases de análise
+e síntese quando ainda não houver relatório validado. Os checkpoints Terra
+ficam preservados para a retomada com o modelo original.
+
+O ensaio autorizado com `gpt-6.1-terra` na API direta mantém essa divisão,
+as duas análises em sequência e a terceira chamada de consolidação.
+Se a consolidação ficar incompleta, o renderizador preserva blocos, fichas e
+vínculos que passarão à etapa final somente após a conferência literal.
+Envia os blocos ainda pendentes em chamadas adicionais, com as páginas
+necessárias para confirmar seus limites e continuações. Cada chamada
+adicional passa pela mesma validação. Uma divergência com ficha conferida
+fica pendente para nova revisão, com o conteúdo original preservado.
+Na revisão localizada, o renderizador recupera o `P` omitido no marcador
+de página de uma ficha e dos seus vínculos no inventário. O número da
+página e o sufixo passam pela validação, incluindo a detecção de colisões.
+O esquema de cada revisão localizada pede até 12 fichas novas ou em
+revisão. Um bloco grande pode ser revisto em partes com limites comprovados
+entre unidades inteiras. A página continua pendente até que a análise
+obtenha cobertura integral. A retomada prioriza recortes que ainda não
+têm resposta completa para aquele conjunto de páginas.
+Quando a janela de revisão omite um cabeçalho anterior de resolução,
+o renderizador inclui sua referência numerada, a página do cabeçalho e as
+páginas intermediárias até o recorte. As evidências da fonte ainda precisam
+demonstrar o vínculo do ato com a unidade.
+Se um limite literal se repetir, a revisão considera todas as posições
+possíveis e informa somente os intervalos que ainda exigem prova, depois
+de descontar a cobertura já validada. Fichas de unidades em intervalos
+distintos precisam de identificadores próprios.
+Quando a unidade inteira requer um intervalo maior, o pedido destaca as
+linhas ainda sem cobertura e preserva o intervalo maior como contexto.
+Uma dúvida de pertinência permanece na justificativa da ficha de destino
+pendente. O inventário registra pendências técnicas de cobertura, vínculos
+e evidências dos blocos.
+Na revisão localizada, um cabeçalho editorial do Diário Oficial
+repetido pode ser descartado quando ocupa uma única linha já coberta por
+um bloco validado e vem como exclusão sem vínculos com fichas. O bloco
+anterior e suas evidências ficam preservados.
+O resultado parcial fica no volume privado. Após essas revisões, o
+renderizador monta a síntese a partir das fichas validadas e gera um PDF
+único somente com cobertura e inventário integrais.
+
+O complemento local limita o
+ensaio a um protocolo e aplica, por padrão, um teto cumulativo de US$ 30.
+O teto pode ser ajustado quando o responsável aprova um novo valor, com
+as tentativas anteriores preservadas na conta.
+O renderizador persiste uma reserva pelo custo máximo antes de cada
+chamada e recalcula o compromisso pelo uso informado na modalidade
+Standard, usando tarifas conservadoras. Uma falha sem dados de consumo
+mantém a reserva. Se o saldo não cobrir outra chamada, a análise pausa
+antes do envio e aguarda decisão do responsável.
+Quando as respostas completas de análise estiverem preservadas e vinculadas
+pelos diagnósticos privados, o ensaio Terra pode revalidá-las contra o Markdown
+e retomar pela etapa seguinte. A retomada precisa apontar para o diagnóstico
+do mesmo protocolo e modelo e registrar a origem de cada resposta.
+Depois de uma consolidação incompleta, a retomada pode recuperar pelo
+encadeamento as duas análises e os blocos aproveitáveis da consolidação.
+Respostas adicionais guardadas são revalidadas a partir do mesmo escopo
+e do Markdown persistido. Se o saldo não cobrir a próxima chamada ou se
+o processamento esgotar os recortes pendentes sem obter cobertura integral,
+a aplicação guarda o diagnóstico e bloqueia o PDF.
 
 ## Decisão de arquitetura híbrida — 2026-10-27
 

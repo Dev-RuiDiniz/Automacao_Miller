@@ -22,8 +22,13 @@ possível de escrever um ato. A versão híbrida ainda chama a IA em todos os
 lotes para procurar lacunas e também para escrever o relatório. A checagem
 Python confirma que uma citação aparece no texto, não que sua interpretação
 esteja correta. Essa sequência descreve o v2 híbrido. O v1 também permite
-Anvisa V8 com OpenRouter. Nesse modo, o renderizador envia apenas o Markdown
-paginado autorizado, salva checkpoints privados e pode retomar lotes validados.
+Anvisa V8 com Luna. Nesse modo, o renderizador analisa e valida cada faixa do
+Markdown paginado autorizado em sequência, envia as duas respostas validadas
+para a síntese e monta o PDF consolidado. A API direta da OpenAI é uma opção
+do ambiente local de desenvolvimento. No ensaio Terra dessa API, uma
+consolidação incompleta guarda os blocos validados e revisa apenas os pendentes
+com chamadas adicionais dentro do orçamento. O guardado é revalidado na
+retomada. O PDF só é gerado após a cobertura integral.
 O código foi incorporado à `main` em 16/11/2026; isso não significa implantação.
 Os exports ficam inativos no Git. O v2 foi observado publicado na VPS em
 27/10/2026, com falhas de qualidade no teste sintético. O V8 local foi pausado
@@ -82,7 +87,19 @@ flowchart TD
     L -- Não --> X[Registrar erro técnico<br/>Não criar relatório parcial]
     L -- Sim --> M[Guardar Markdown e metadados]
     M --> OR{Workflow e provedor configurados}
-    OR -- OpenRouter --> CPAI[Carregar e revalidar progresso privado da análise]
+    OR -- Anvisa V8 Luna ou ensaio Terra direto --> LPAR[Dividir Markdown em duas faixas por carga com sobreposição]
+    LPAR --> LFIRST[Analisar e validar a primeira faixa]
+    LFIRST -- Inválida --> X
+    LFIRST -- Segunda faixa disponível --> LSECOND[Analisar e validar a segunda faixa]
+    LFIRST -- Documento de uma página --> LSUM
+    LSECOND -- Inválida --> X
+    LSECOND -- Conferida --> LSUM[Consolidar respostas e fechar pendências na chamada final]
+    LSUM -- Falha ou pendência no Luna --> X
+    LSUM -- Revisão incompleta no Terra direto --> TREVIEW[Guardar blocos validados e revisar pendências com reserva de orçamento]
+    TREVIEW -- Cobertura integral validada e síntese montada --> V8
+    TREVIEW -- Sem saldo ou sem cobertura após as revisões --> X
+    LSUM -- Validada --> V8
+    OR -- Anvisa V8 Terra legado --> CPAI[Carregar e revalidar progresso privado da análise]
     CPAI -- Erro de integridade --> X
     CPAI -- Análise já concluída --> V8
     CPAI -- Lotes pendentes --> DENS[Selecionar lote menor ou próximo grupo de eventos]
@@ -112,7 +129,7 @@ flowchart TD
     CONTIA -- Não --> X
     LOT -- Sim --> FINIA{Todos os lotes concluídos?}
     FINIA -- Não --> DENS
-    FINIA -- Sim --> V8[Montar PDF com índice, fichas e ZIP de verificação]
+    FINIA -- Sim --> V8[Montar PDF, fichas e ZIP de verificação]
     V8 --> W
     OR -- Ollama --> M1[Gateway relê o Markdown persistido]
     M1 --> M2[Localizar termos, identificadores, datas e durações literais]
@@ -157,7 +174,10 @@ flowchart TD
 - **Retomada após erro:** o botão Reprocessar continua do último artefato íntegro registrado, com nova tentativa e histórico preservado. Com Markdown salvo, não converte o PDF novamente. Com relatório salvo, evita uma nova análise. Resultados parciais não persistidos da IA precisam ser refeitos.
 - **Checkpoint ausente ou alterado:** mostra erro de armazenamento/integridade e bloqueia a retomada. A conferência também ocorre antes do despacho pelo botão.
 - **Citação não encontrada, com página errada ou diferente do original:** no Ollama aparece como pendente; no V8 o bloco precisa ser corrigido antes de gerar o PDF.
-- **Rejeição V8:** guarda campo, página, motivo, evidência e resposta em diagnóstico privado associado à tentativa. Pede uma única correção direcionada por grupo; se falhar novamente, encerra com referência segura no histórico. Uma coincidência após normalizar espaços continua rejeitada.
+- No **Luna**, o modelo usa referências numeradas para as evidências das fichas e do inventário, incluindo os limites dos blocos. O renderizador recupera página e trecho original e confere as páginas permitidas e a ordem dos limites. Para citações que trazem o texto, diferenças só de espaçamento permitem recuperar uma única versão literal na página indicada.
+- Quando o **Luna** declara revisão incompleta, a chamada final reúne as duas respostas e o Markdown das páginas a conferir. O renderizador preserva as fichas verificadas e valida os complementos antes de gerar o PDF único.
+- Quando o **Luna** devolve apenas um pedido por páginas de contexto já enviadas, a faixa segue como pendente para a chamada final. A cobertura precisa passar pela validação antes da geração do PDF.
+- No **Terra**, o renderizador guarda campo, página, motivo, evidência e resposta em diagnóstico privado associado à tentativa. Pede uma única correção direcionada por grupo. Se falhar novamente, encerra com referência segura no histórico. Uma coincidência após normalizar espaços continua rejeitada.
 - **Estrutura V8 inválida:** identifica campo, valor recebido e condição esperada no diagnóstico privado. Excluídos e duplicados aceitam `justificativa` compacta; incluídos e pendentes exigem `justificativa_destino` e ficha completa. O histórico de novas falhas preserva mensagem e descrição do n8n.
 - **Lote V8 parcial:** solicita grupos pequenos desde a primeira chamada, reduz alvos densos e salva os eventos completos. Fichas em revisão ficam separadas e são priorizadas na continuação, preservando IDs, evidências e versões anteriores. Uma pendência explícita mantém o trabalho aberto mesmo com rótulo revisada. Ao completar 32 chamadas, o checkpoint é revalidado e o lote continua automaticamente, sem renovar os orçamentos de correção ou falta de progresso. Duas respostas sem progresso ou excesso de contexto interrompem com checkpoint guardado. A meta de 90 minutos não interrompe a duração total da análise.
 - **Contexto V8:** busca identificadores literalmente no Markdown integral e entrega páginas inteiras em janelas de até 480.000 bytes de dados, incluindo continuidade e correção. A fila distingue páginas solicitadas e entregues; o restante permanece pendente na retomada. Entrega e busca literal não equivalem a revisão semântica. O lote só fecha após entregar o contexto solicitado e validar a resposta de conferência.

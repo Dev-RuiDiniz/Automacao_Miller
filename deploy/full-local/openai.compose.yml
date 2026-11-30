@@ -1,0 +1,14 @@
+# Use com docker-compose.yml e deploy/full-local/compose.yml no desenvolvimento.
+services:
+  n8n:
+    environment:
+      # Seleciona a rota Anvisa V8 já publicada no workflow local.
+      ANVISA_REPORT_PROVIDER: openrouter
+  report-renderer:
+    environment:
+      ANVISA_V8_PROVIDER: openai
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ""
+      ANVISA_TERRA_TEST_SUBMISSION: ${ANVISA_TERRA_TEST_SUBMISSION:-}
+      ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS: ${ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS:-30000000}
+      ANVISA_TERRA_TEST_RESUME_DIAGNOSTIC: ${ANVISA_TERRA_TEST_RESUME_DIAGNOSTIC:-}

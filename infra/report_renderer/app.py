@@ -6,6 +6,7 @@ import hmac
 import io
 import json
 import os
+from contextlib import nullcontext
 from html import escape
 from typing import Any
 
@@ -18,7 +19,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from . import analysis_checkpoint, anvisa_pdf, anvisa_v8, diagnostics, incremental, luna_v8
+from . import analysis_checkpoint, anvisa_pdf, anvisa_v8, diagnostics, incremental, luna_v8, terra_budget
 
 REPORT_VERSION = "1.3.0"
 BRAND_NAVY = "#123B5D"
@@ -704,9 +705,13 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
     token = os.environ.get("INTERNAL_API_TOKEN", "")
     if not token or not x_internal_token or not hmac.compare_digest(token.encode(), x_internal_token.encode()):
         raise HTTPException(status_code=403, detail="Acesso interno necessário.")
-    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    provider = os.environ.get("ANVISA_V8_PROVIDER", "openrouter").strip()
+    if provider not in {"openrouter", "openai"}:
+        raise HTTPException(status_code=503, detail="IA: ANVISA_V8_PROVIDER inválido.")
+    key_name = "OPENAI_API_KEY" if provider == "openai" else "OPENROUTER_API_KEY"
+    key = os.environ.get(key_name, "").strip()
     if not key:
-        raise HTTPException(status_code=503, detail="IA: configure OPENROUTER_API_KEY no servidor.")
+        raise HTTPException(status_code=503, detail=f"IA: configure {key_name} no ambiente do renderizador.")
     markdown = payload.get("markdown")
     page_count = payload.get("page_count")
     expected_hash = payload.get("markdown_sha256")
@@ -720,6 +725,18 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
         context = diagnostics.diagnostic_context(payload.get("diagnostic_context"))
     except ValueError:
         raise HTTPException(status_code=422, detail="Contexto de diagnóstico inválido.") from None
+    terra_submission = os.environ.get("ANVISA_TERRA_TEST_SUBMISSION", "").strip()
+    use_terra = bool(terra_submission and context.get("submission_id") == terra_submission)
+    if use_terra and provider != "openai":
+        raise HTTPException(status_code=503, detail="IA: o teste Terra requer a API direta da OpenAI.")
+    if use_terra:
+        try:
+            terra_limit = int(os.environ.get("ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS",
+                                            str(terra_budget.DEFAULT_LIMIT_MICRODOLLARS)))
+            if terra_limit <= 0:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(status_code=503, detail="IA: teto cumulativo do Terra inválido.") from None
     try:
         timeout = int(os.environ.get("OPENROUTER_TIMEOUT_SECONDS", "0"))
         if not 0 <= timeout <= 14400:
@@ -729,6 +746,8 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
     model = os.environ.get("ANVISA_V8_MODEL", "").strip() or luna_v8.MODEL
     if model not in {anvisa_v8.MODEL, luna_v8.MODEL}:
         raise HTTPException(status_code=503, detail="IA: ANVISA_V8_MODEL inválido.")
+    if provider == "openai" and model != luna_v8.MODEL:
+        raise HTTPException(status_code=503, detail="IA: o modo OpenAI local requer o modelo GPT-6 Luna.")
     try:
         source_hash = hashlib.sha256(markdown.encode()).hexdigest()
         identity = incremental.identity(source_hash, page_count)
@@ -737,13 +756,32 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
                 raise HTTPException(status_code=409, detail="O protocolo tem checkpoint Terra. Use Terra para retomar o progresso.")
             writer = diagnostics.DiagnosticWriter(source_hash, context)
             if model == luna_v8.MODEL:
-                records, coverage = luna_v8.analyze(markdown, page_count, expected_hash, key, timeout,
-                                                   diagnostic_sink=writer)
+                ledger_context = terra_budget.checkpoint_for(terra_submission) if use_terra else nullcontext()
+                response_context = (terra_budget.responses_for(terra_submission, source_hash, anvisa_v8.PROMPT_HASH)
+                                    if use_terra else nullcontext())
+                with ledger_context as ledger, response_context as saved:
+                    budget = terra_budget.TerraBudget(ledger, terra_limit) if use_terra else None
+                    resume = None
+                    if use_terra and (reference := os.environ.get("ANVISA_TERRA_TEST_RESUME_DIAGNOSTIC", "").strip()):
+                        try:
+                            resume = diagnostics.load_analysis_replay(reference, source_hash, context,
+                                                                      model=terra_budget.MODEL,
+                                                                      prompt_sha256=anvisa_v8.PROMPT_HASH,
+                                                                      budget_state=budget.state,
+                                                                      recover_consolidation=True)
+                        except diagnostics.DiagnosticStorageError:
+                            raise HTTPException(status_code=409, detail="RETOMADA: resposta da análise incompatível.") from None
+                    records, coverage = luna_v8.analyze(markdown, page_count, expected_hash, key, timeout,
+                                                       provider=provider, diagnostic_sink=writer, budget=budget,
+                                                       resume=resume,
+                                                       saved_responses=terra_budget.SavedResponses(saved) if use_terra else None)
             else:
                 records, coverage = anvisa_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                      diagnostic_sink=writer, checkpoint_store=checkpoint)
         coverage["fonte"]["nome"] = filename
         coverage["avisos"] = warnings
+    except terra_budget.BudgetPaused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except anvisa_v8.AnvisaError as exc:
         status = 502 if str(exc).startswith("IA:") else 422
         raise HTTPException(status_code=status, detail=str(exc)) from None
@@ -768,7 +806,7 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
         "report_pdf_sha256": hashlib.sha256(pdf).hexdigest(),
         "bundle_base64": base64.b64encode(bundle).decode("ascii"),
         "bundle_sha256": hashlib.sha256(bundle).hexdigest(),
-        "report_context": {"provider": "openrouter", "model": model,
+        "report_context": {"provider": provider, "model": coverage["modelo"],
                            "prompt_sha256": anvisa_v8.PROMPT_HASH, "source_sha256": expected_hash,
                            "pages_analyzed": page_count, "pdf": checks,
                             "analysis_checkpoint": coverage["processamento_incremental"],

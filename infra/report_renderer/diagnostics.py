@@ -55,11 +55,20 @@ def _read_analysis(reference, source_sha256, context, model, prompt_sha256):
     return saved
 
 
-def load_analysis_replay(reference, source_sha256, context, *, model, prompt_sha256, budget_state):
+def load_analysis_replay(reference, source_sha256, context, *, model, prompt_sha256, budget_state,
+                         recover_consolidation=False):
     """Carrega a sequência já cobrada das análises do mesmo protocolo."""
     try:
         recent = _read_analysis(reference, source_sha256, context, model, prompt_sha256)
-        if recent["orcamento_terra"] != budget_state:
+        recent_budget = recent["orcamento_terra"]
+        consolidation = None
+        if (recover_consolidation and len(recent["metricas_chamadas"]) == 3
+                and recent.get("pendencias") and isinstance(recent.get("partes_validadas"), list)):
+            consolidation = {"resultado": recent["resposta_rejeitada"], "metricas": recent["metricas_chamadas"][-1],
+                             "diagnostico": reference, "execucao": recent["context"]["execution_id"]}
+        if recent_budget != budget_state and (consolidation is None
+                or any(not 0 <= recent_budget[key] <= budget_state[key]
+                       for key in ("chamadas", "microdolares_comprometidos"))):
             raise ValueError
         if len(recent["metricas_chamadas"]) == 3:
             origin = recent["retomada_segunda_analise"]
@@ -69,8 +78,8 @@ def load_analysis_replay(reference, source_sha256, context, *, model, prompt_sha
                     or second["context"]["execution_id"] != origin["execucao"]
                     or second["metricas_chamadas"] != recent["metricas_chamadas"][:2]
                     or second["retomada_primeira_analise"] != recent["retomada_primeira_analise"]
-                    or second_budget["chamadas"] + 1 != budget_state["chamadas"]
-                    or not 0 <= second_budget["microdolares_comprometidos"] <= budget_state["microdolares_comprometidos"]):
+                    or not 0 <= second_budget["chamadas"] < recent_budget["chamadas"]
+                    or not 0 <= second_budget["microdolares_comprometidos"] <= recent_budget["microdolares_comprometidos"]):
                 raise ValueError
             recent = second
         saved = [recent]
@@ -87,8 +96,11 @@ def load_analysis_replay(reference, source_sha256, context, *, model, prompt_sha
             saved.insert(0, first)
         if any(not isinstance(item["bloco"], dict) for item in saved):
             raise ValueError
-        return [{"bloco": item["bloco"], "resultado": item["resposta_rejeitada"], "metricas": item["metricas_chamadas"][-1],
-                 "diagnostico": item["diagnostic_id"], "execucao": item["context"]["execution_id"]} for item in saved]
+        replay = [{"bloco": item["bloco"], "resultado": item["resposta_rejeitada"], "metricas": item["metricas_chamadas"][-1],
+                   "diagnostico": item["diagnostic_id"], "execucao": item["context"]["execution_id"]} for item in saved]
+        if consolidation is not None:
+            replay.append(consolidation)
+        return replay
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
         raise DiagnosticStorageError("Resposta privada ausente, inválida ou incompatível.") from None
 

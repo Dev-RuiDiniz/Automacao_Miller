@@ -110,6 +110,68 @@ def test_terra_analisa_duas_faixas_e_consolida_com_orcamento_persistido(
         assert ledger.load() == expected
 
 
+@pytest.mark.parametrize("limit, status", [("20000000", 200), ("3955000", 409)])
+def test_terra_revisa_so_o_bloco_pendente_e_reutiliza_respostas(monkeypatch, diagnostics_root, limit, status):
+    calls = []
+
+    def open_request(request, *, timeout):
+        upstream = json.loads(request.data)
+        schema = upstream["text"]["format"]["schema"]
+        data = json.loads(upstream["input"][-1]["content"])
+        calls.append(data.get("paginas_alvo"))
+        if len(calls) == 1:
+            assert data["paginas_alvo"] == [1, 2]
+            result = response([1, 2])
+        elif len(calls) == 2:
+            assert data["paginas_alvo"] == [3, 4]
+            result = {"contexto_necessario": [4]}
+        elif len(calls) == 3:
+            assert data["pendencias"][0]["paginas_alvo"] == [3, 4]
+            partial = response([3], [full_record(3)])
+            partial["paginas"].append({"pagina": 4, "estado": "pendente", "observacao": "Revisão pendente."})
+            result = {"complementos": [dict(partial, parte=2)], "sintese": []}
+        else:
+            assert len(calls) == 4 and schema["title"] == luna.REVIEW_SCHEMA_TITLE
+            assert data["paginas_alvo"] == [4]
+            records = schema["properties"]["registros"]
+            assert records["maxItems"] == 12
+            assert all(variant["properties"]["id"]["pattern"].startswith("^ANV8-P")
+                       for variant in records["items"]["anyOf"])
+            instructions = upstream["input"][-2]["content"]
+            assert "estado_revisao revisada e pendencias igual a []" in instructions
+            assert "ANV8-P3-L12-A" in instructions
+            result = response([4], [full_record(4)])
+        return _mock_responses([{"type": "output_text", "text": json.dumps(result)}], model=terra_budget.MODEL,
+                               service_tier="default", usage={"input_tokens": 2000, "output_tokens": 300})
+
+    monkeypatch.setenv("ANVISA_TERRA_TEST_SUBMISSION", "protocolo-sintetico")
+    monkeypatch.setenv("ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS", limit)
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_request))
+    client = _client(monkeypatch, provider="openai")
+    payload = _payload(source(4))
+    for attempt in (1, 2):
+        if attempt == 2:
+            monkeypatch.setattr(luna, "REVIEW_INSTRUCTIONS", luna.REVIEW_INSTRUCTIONS + "\nOriente a revisão pelos limites.")
+        payload["diagnostic_context"].update(attempt_number=attempt, execution_id=f"execucao-{attempt}")
+        result = client.post("/v1/analyze-anvisa-v8", json=payload, headers={"X-Internal-Token": "token-sintetico"})
+        assert result.status_code == status, result.text
+        if status == 409:
+            assert "ORÇAMENTO PAUSADO" in result.json()["detail"]
+            continue
+        progress = result.json()["report_context"]["analysis_checkpoint"]
+        assert progress["chamadas"] == len(progress["metricas_chamadas"]) == 4
+        with ZipFile(io.BytesIO(base64.b64decode(result.json()["bundle_base64"]))) as bundle:
+            coverage = json.loads(bundle.read("cobertura_anvisa_v8.json"))
+            assert [row["estado"] for row in coverage["paginas"]] == ["analisada"] * 4
+            assert coverage["sintese"][0]["ids_eventos"] == ["ANV8-P3-A", "ANV8-P4-A"]
+            assert bundle.read("relatorio_anvisa_v8.pdf").startswith(b"%PDF-")
+    expected_calls = [[1, 2], [3, 4], None] + ([[4]] if status == 200 else [])
+    assert calls == expected_calls
+    with terra_budget.checkpoint_for("protocolo-sintetico") as ledger:
+        assert ledger.load() == {"microdolares_comprometidos": 4_400 * len(expected_calls),
+                                 "chamadas": len(expected_calls)}
+
+
 def test_terra_aplica_esforco_maximo_nas_duas_analises_densas_e_na_consolidacao(monkeypatch, diagnostics_root):
     calls = []
 

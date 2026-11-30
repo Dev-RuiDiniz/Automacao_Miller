@@ -1,6 +1,9 @@
 """Teto cumulativo do teste com Terra na API direta."""
 
-from .analysis_checkpoint import AnalysisCheckpoint, CheckpointStorageError
+import hashlib
+import json
+
+from .analysis_checkpoint import AnalysisCheckpoint, CheckpointStorageError, encode
 
 MODEL = "gpt-6.1-terra"
 DEFAULT_LIMIT_MICRODOLLARS = 30_000_000
@@ -22,6 +25,42 @@ class BudgetPaused(Exception):
 
 def checkpoint_for(submission_id):
     return AnalysisCheckpoint({"tipo": "orcamento_terra", "modelo": MODEL}, submission_id)
+
+
+def responses_for(submission_id, source_hash, prompt_hash):
+    return AnalysisCheckpoint({"tipo": "respostas_terra", "modelo": MODEL,
+                               "fonte": source_hash, "prompt": prompt_hash}, submission_id)
+
+
+class SavedResponses:
+    def __init__(self, checkpoint):
+        self.checkpoint = checkpoint
+        saved = checkpoint.load()
+        if saved is not None and not isinstance(saved, dict):
+            raise CheckpointStorageError("Respostas salvas do Terra inválidas.")
+        self.responses = saved if saved is not None else {}
+
+    @staticmethod
+    def key(messages, schema):
+        # A persistência ordena chaves dos objetos. A ordem do JSON dentro da
+        # mensagem documental não distingue solicitações equivalentes.
+        document = dict(messages[-1], content=json.loads(messages[-1]["content"]))
+        return hashlib.sha256(encode([*messages[:-1], document, schema])).hexdigest()
+
+    def get(self, key):
+        return self.responses.get(key)
+
+    def review_history(self):
+        reviews = [(key, item) for key, item in self.responses.items() if "revisao" in item]
+        return sorted(reviews, key=lambda entry: entry[1]["revisao"]["chamada"])
+
+    def save(self, key, result, metrics, review=None):
+        response = {"resultado": result, "metricas": metrics}
+        if review is not None:
+            response["revisao"] = review
+        updated = {**self.responses, key: response}
+        self.checkpoint.save(updated)
+        self.responses = updated
 
 
 class TerraBudget:

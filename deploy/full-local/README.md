@@ -40,8 +40,8 @@ Em uma stack nova, importe e publique os workflows como indicado em
 [Acessos e workflows](#acessos-e-workflows). Use os mesmos três arquivos Compose
 ao operar nesse modo. A stack de produção usa a configuração do Compose da raiz.
 
-Para um teste autorizado com GPT-6.1 Terra no fluxo de três chamadas da
-API direta, configure `ANVISA_TERRA_TEST_SUBMISSION` com o ID do protocolo
+Para um teste autorizado com GPT-6.1 Terra na API direta, configure
+`ANVISA_TERRA_TEST_SUBMISSION` com o ID do protocolo
 e recrie somente o renderizador. O teto cumulativo padrão é de US$ 30.
 Para aplicar outro valor autorizado, use `ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS`
 com o total em microdólares, incluindo tentativas anteriores. Um dólar
@@ -51,11 +51,14 @@ Quando uma resposta completa de análise falha na validação,
 `ANVISA_TERRA_TEST_RESUME_DIAGNOSTIC` pode apontar para seu diagnóstico privado.
 Se a segunda faixa tiver usado a primeira guardada, o diagnóstico vincula as
 duas respostas. O renderizador confere protocolo, modelo, fonte, faixas e
-orçamento, revalida todas as respostas e só então envia a etapa seguinte.
-A configuração deixa de ser válida quando outra chamada altera o registro
-de gasto. Se uma consolidação falhar com as duas análises recuperadas, o
-diagnóstico da consolidação pode apontar de volta para essas análises e
-autorizar uma nova tentativa da etapa final. Retire a configuração após o uso.
+orçamento, revalida as respostas e só então envia a etapa seguinte.
+Quando a terceira resposta deixa pendências, o diagnóstico de consolidação
+pode recuperar as duas análises vinculadas e os blocos comprovados do
+complemento. As chamadas seguintes revisam só os blocos pendentes com o
+contexto das fronteiras. O renderizador guarda respostas no volume privado
+para revalidá-las na retomada e registra cada chamada no orçamento antes
+do envio. A entrega depende da cobertura integral. Retire a configuração
+de retomada após o uso.
 
 ### OpenRouter
 

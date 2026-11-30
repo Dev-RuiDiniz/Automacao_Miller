@@ -7590,3 +7590,615 @@ se os trechos restantes podem ser revisados em chamadas adicionais.
 O renderizador local ficou saudável e a seleção temporária de retomada
 foi retirada. O Markdown, os diagnósticos e o controle de gastos foram
 preservados.
+
+## 29/11/2026 — Aprova revisão localizada da consolidação Terra
+
+O responsável aprovou chamadas adicionais para os blocos que a terceira
+resposta deixar pendentes. As duas análises e a consolidação inicial
+permanecem como etapas do fluxo. A aplicação conserva somente progresso
+que passa na validação documental, mantém a divergência em revisão e
+entrega um único PDF após validar todas as páginas e o inventário.
+
+O mesmo protocolo pode retomar pela API direta da OpenAI com
+`gpt-6.1-terra`. O orçamento do novo ciclo é de US$ 20. Sobre os
+US$ 46,026152 comprometidos antes da retomada, o teto cumulativo fica
+em US$ 66,026152. O renderizador precisa reservar saldo antes de enviar
+cada chamada e preservar a conta entre novas tentativas.
+
+A reprodução offline conferiu o Markdown persistido e os vínculos das
+execuções 173, 175 e 179. A incompatibilidade de retomada era a exigência
+de que a terceira resposta fosse a única chamada após a segunda análise.
+A execução 177 já tinha feito uma consolidação. A correção exige ordem,
+proveniência, métricas e orçamento coerentes e aceita chamadas posteriores
+já contabilizadas. Outra correção usa a mesma chave de reaproveitamento
+com qualquer ordem das chaves do mesmo JSON.
+
+Em 29/11, a suíte oficial do contêiner teve 681 testes aprovados e 15
+contratos ignorados por falta de Node.js. Os 32 contratos passaram no
+host com Node.js e as duas suítes da interface passaram. Na stack local,
+o renderizador foi recriado com a configuração do protocolo e o teto
+conferidos. O gateway aceitou a retomada pelo Markdown persistido e o
+n8n iniciou a execução 181. O renderizador reaproveitou as duas análises
+e a consolidação guardada antes de enviar o primeiro recorte pendente.
+
+## 29/11/2026 — Revalida as quatro respostas salvas da execução 181
+
+Na consulta à stack local, o n8n registrou a execução 181 como `crashed`.
+A tentativa 47 ficou em `erro` e o protocolo sem PDF de relatório. O
+checkpoint privado preservou quatro respostas adicionais e a reserva de
+US$ 3,943500 da quinta chamada, sem resposta salva. O compromisso
+cumulativo era de US$ 51,339655, com US$ 14,686497 de saldo no teto aprovado.
+
+A reprodução com o código instalado conferiu o SHA-256 e as 198 páginas
+do Markdown persistido, os vínculos com as execuções 173, 175 e 179 e a
+chave das quatro solicitações da execução 181. As respostas antigas
+foram gravadas antes de o checkpoint persistir o escopo de cada revisão.
+O código do checkout alterou a solicitação para incluir os intervalos
+pendentes e deixou de encontrar as respostas pelas chaves antigas.
+
+Na revalidação offline, o escopo recuperado de cada solicitação foi
+associado à resposta em memória e conferido pelo código do checkout.
+A cobertura fechou as páginas 121 a 124. Restaram 27 páginas explicitamente
+pendentes, de 115 a 120 e de 145 a 165, distribuídas em cinco recortes no
+estado reproduzido. O validador final bloqueou a entrega nas duas faixas.
+O primeiro recorte planejado cobre as páginas 115 a 120, com sete intervalos.
+O reaproveitamento operacional ainda precisa preservar esses vínculos no
+checkpoint antes de executar os novos recortes.
+
+A reprodução usou volumes somente para leitura e um contêiner sem rede.
+As 248 verificações focadas de Terra e Luna passaram em contêiner, com
+um aviso de depreciação do Starlette. Nenhuma chamada à API foi enviada.
+
+## 29/11/2026 — Retoma o ensaio Terra pela execução 183
+
+Os quatro vínculos conferidos foram gravados no checkpoint privado em
+uma operação atômica, com uma cópia protegida do estado anterior. A
+verificação manteve as respostas e o orçamento contabilizado. A stack
+local recebeu o renderizador atualizado, com a imagem anterior preservada.
+O renderizador confirmou a proveniência das três respostas de origem e
+das quatro revisões, o modelo e o teto cumulativo de US$ 66,026152.
+
+O gateway retornou HTTP 202 para a retomada autorizada pelo Markdown
+persistido. O n8n iniciou a execução 183, tentativa 48, e o renderizador
+registrou a reserva da primeira chamada nova para a revisão localizada.
+
+As primeiras duas revisões novas acrescentaram fichas verificadas na
+primeira faixa e fecharam a página 116. A reprodução com o estado salvo
+identificou dois blocos pendentes com limites ambíguos na página 115.
+O prompt pedia para manter a pendência quando os intervalos vinham vazios.
+Uma análise independente confirmou que o fechamento também exigia limites
+únicos no bloco antigo, mesmo quando a fonte já permitia comprovar todas
+as posições possíveis e preservar as fichas vinculadas.
+
+A instrução de revisão passou a usar o texto numerado da página e do
+contexto quando o intervalo estiver indisponível. O validador exige a
+cobertura literal de todas as posições possíveis e de todos os IDs para
+encerrar um bloco com limite ambíguo. O replay local com a correção fechou
+a página 115 com a prova já preservada e manteve as demais pendências.
+Passaram 690 testes Python no contêiner, com 15 contratos ignorados por
+falta de Node.js. Os 32 testes de contrato passaram no host. A imagem
+corrigida foi construída enquanto a execução 183 seguia em processamento.
+
+Na quinta resposta nova, um rascunho marcado como pendente veio com
+limites nulos. Uma segunda análise independente confirmou que o erro
+interrompia o processamento dos demais blocos da mesma resposta. A
+revisão localizada passou a isolar o rascunho, manter abertas as páginas
+do recorte e validar o inventário restante em conjunto. O prompt pede
+que se registre na cobertura a falta de limites comprováveis.
+O replay recuperou 47 fichas e manteve a cobertura pendente. A suíte
+Python registrou 691 aprovações e 15 testes ignorados no contêiner.
+
+Com oito respostas novas preservadas na execução 183, a reprodução
+com as duas correções reduziu de 27 para 21 o número de páginas
+explicitamente pendentes. Permaneceram abertas as páginas 118 a 120,
+145 a 146 e 150 a 165. A execução ainda estava ativa na stack local.
+
+A execução 183 terminou em erro de validação, sem PDF, depois de
+preservar 12 respostas novas. O teto manteve US$ 56,236840 comprometidos
+e US$ 9,789312 disponíveis. A análise independente confirmou que o
+recorte de 150 a 156 guardou fichas e blocos com integridade pendente e
+que a última resposta repetiu o rascunho com limite nulo. O replay da
+imagem corrigida revalidou as 16 revisões do checkpoint e deixou 19
+páginas explicitamente pendentes. O primeiro recorte continua em
+118 a 120. O relatório segue bloqueado pela cobertura integral.
+
+Com a tentativa 48 encerrada, o renderizador local foi atualizado com
+as duas correções. A imagem usada pela execução 183 ficou preservada.
+O gateway aceitou a retomada e o n8n iniciou a execução 185, tentativa 49.
+O renderizador reaproveitou as 16 revisões e reservou a primeira nova
+chamada para as páginas 118 a 120.
+
+A primeira resposta da execução 185 fechou esse recorte. A reprodução
+confirmou as 129 páginas da primeira faixa na validação final. Restaram
+16 páginas explicitamente pendentes na segunda faixa e o renderizador
+passou ao recorte de 145 a 146.
+
+A resposta do recorte de 145 a 146 foi bloqueada por sobreposição de
+inventário. O agente confirmou que a análise inicial e a consolidação
+preservavam a mesma referência numerada para o limite anterior, cujo
+trecho literal se repetia. A normalização descartava a posição da linha.
+Uma tentativa de aplicar todas as posições antes da consolidação alterou
+o replay da página 115 e foi substituída por uma recuperação pontual.
+O renderizador usa a referência original somente quando uma revisão
+sem progresso foi bloqueada por sobreposição, as páginas afetadas foram
+declaradas analisadas e a nova validação confirma o avanço sem perda de
+cobertura anterior. O replay recuperou nove fichas, fechou as páginas
+145 e 146 e manteve a primeira faixa validada. Restaram 14 páginas da
+segunda faixa. A suíte registrou 694 aprovações e 15 testes ignorados no
+contêiner. A nova imagem foi preparada enquanto a execução 185 seguia.
+
+O responsável autorizou US$ 10 adicionais para continuar o mesmo
+ensaio. O novo teto cumulativo foi fixado em US$ 76,026152. A execução
+185 mantém o teto carregado no início da tentativa. A ampliação será
+aplicada ao renderizador na próxima retomada, com o orçamento e as
+reservas anteriores preservados.
+
+A execução 185 terminou em erro de validação depois de cinco chamadas
+novas. O checkpoint ficou com 21 revisões preservadas. O controle de
+gastos encerrou a tentativa com US$ 58,021983 comprometidos. Com o novo
+teto, ficaram disponíveis US$ 18,004169 após liberar a última reserva.
+A imagem da recuperação pontual e o novo teto foram ativados na stack
+local. O replay confirmou a primeira faixa completa e 14 páginas
+pendentes na segunda. As três solicitações remanescentes já tinham
+resposta guardada. O replay esgotou esses recortes e bloqueou o PDF.
+
+## 29/11/2026 — Retoma Terra com recortes documentais menores
+
+A análise independente confirmou o bloqueio legítimo dos três recortes
+amplos. As respostas não comprovaram blocos revisados suficientes para
+adotar as fichas. O planejamento passou a separar páginas independentes,
+preservando as dependências documentais e as páginas de contexto. O
+prompt pede que cada bloco comprovado seja devolvido separadamente e
+que a pendência técnica identifique a prova ainda necessária.
+
+O replay local confirmou oito solicitações novas para as 14 páginas
+explicitamente pendentes, com a primeira faixa validada. A suíte Python
+registrou 695 testes aprovados e 15 ignorados no contêiner. A imagem foi
+ativada com o teto de US$ 76,026152 e o gateway aceitou a retomada pelo
+Markdown persistido. O n8n iniciou a execução 187, tentativa 50, com 21
+revisões preservadas e US$ 18,004169 de saldo antes da primeira reserva.
+
+### 29/11/2026 — Verifica o checkpoint após a interrupção da execução 187
+
+Na consulta à stack local, o n8n registrou a execução 187 como `crashed`.
+A tentativa 50 ficou em `erro` e o protocolo seguia sem PDF. O checkpoint
+preservou uma nova resposta, sobre a página 150. O controle de gastos
+registrou 50 chamadas reservadas e US$ 62,246206 comprometidos, com
+US$ 13,779946 disponíveis no teto cumulativo de US$ 76,026152.
+
+A reprodução offline conferiu o hash, as 198 páginas do Markdown, os
+vínculos das execuções 173, 175 e 179 e as 22 revisões preservadas. A
+primeira faixa, de 129 páginas, continua com a cobertura validada. A
+resposta nova trouxe avanço parcial e o próximo recorte ainda começa
+na página 150, com contexto das páginas 148 a 152. A reprodução usou
+volumes somente para leitura e um contêiner sem rede.
+
+A revisão automática bloqueou o disparo pelo gateway porque o envio à
+API direta da OpenAI exige confirmação explícita para o documento e o
+destino. Nenhuma nova tentativa foi aberta nesta verificação.
+
+Às 19h58 de Brasília, após a autorização explícita para o mesmo documento
+e a API direta da OpenAI com `gpt-6.1-terra`, o gateway retornou HTTP 202
+para a retomada pela análise do Markdown. O n8n iniciou a execução 190,
+tentativa 51. Na primeira consulta ao banco, o protocolo estava em
+`analise_markdown`, sem PDF de relatório.
+
+Nova consulta confirmou a execução ativa e a reserva de US$ 3,943500
+para a primeira chamada da tentativa 51. O compromisso conservador
+ficou em US$ 66,189706, com saldo de US$ 9,836446 enquanto a reserva
+estava em aberto.
+
+Às 20h06 de Brasília, a execução 190 continuava ativa e o checkpoint já
+preservava a resposta da chamada 51, referente à página 150. O orçamento
+contabilizava a reserva da chamada 52. A revalidação offline das 23
+revisões preservadas confirmou que o primeiro recorte sem resposta era
+o das páginas 151 e 152. A segunda faixa ainda tinha 14 páginas
+explicitamente pendentes, incluindo a 150. O protocolo seguia sem PDF.
+
+Até as 20h31 de Brasília, a execução 190 também preservou as respostas
+dos recortes 151–152 e 153–156 e abriu a chamada 54 para a página 157.
+Os dois recortes devolveram identificadores sem o `P` que antecede o
+número da página no formato V8. Uma reprodução em memória recuperou o
+formato dos IDs e conferiu os vínculos. A revisão documental continuou
+pendente em 36 fichas do primeiro recorte e 81 do segundo. A reprodução
+manteve as 14 páginas pendentes, com as 129 páginas da primeira faixa
+conferidas. A regra de validação continuou em uso na stack local.
+
+Às 20h54, seis respostas novas da execução 190 estavam preservadas no
+checkpoint. As respostas das páginas 157 e 158 mantiveram suas revisões
+em aberto. A revalidação offline confirmou o fechamento das páginas
+161 e 162, deixando 12 páginas explicitamente pendentes na segunda
+faixa. A chamada 57 começou com o recorte das páginas 163 e 164.
+
+Às 21h04, o checkpoint preservou a resposta das páginas 163 e 164. O
+validador da execução rejeitou 57 IDs com o marcador `P` omitido. A
+correção local repõe o marcador nas fichas e nos vínculos da revisão
+localizada antes da conferência de páginas, evidências e colisões.
+Na reprodução sem rede, as duas páginas passaram e o número de páginas
+explicitamente pendentes caiu de 12 para 10. As primeiras análises e a
+consolidação usaram as validações anteriores.
+
+A suíte Python executada em contêiner teve 699 aprovações e 15 testes
+ignorados por falta de Node.js. Os 32 testes de contrato foram aprovados
+no host com Node.js, assim como as duas suítes da interface. A imagem
+candidata foi construída a partir da imagem da execução 190, com os dois
+arquivos corrigidos, usando as dependências já disponíveis localmente.
+A última chamada do plano, para a página 165, seguia na imagem anterior.
+
+Às 21h27, a execução 190 encerrou em erro de validação, sem PDF. A
+resposta da página 165 atingiu o limite de 128.000 tokens de saída e
+ficou incompleta. O diagnóstico registrou 1.410,902 segundos de duração
+e 17.805 tokens de raciocínio. A tentativa preservou sete respostas
+novas e o checkpoint ficou com 29 revisões. O compromisso conservador
+foi de US$ 65,400112, deixando US$ 10,626040 no teto aprovado.
+
+A reprodução com a imagem candidata fechou as páginas 163 e 164 e
+confirmou dez páginas explicitamente pendentes. O primeiro pedido sem
+resposta completa continua sendo o da página 165. A assinatura deste
+pedido coincide com a da chamada truncada. A retomada reaproveitará
+as respostas guardadas e terá apenas uma nova tentativa desse pedido
+durante o processamento, com o teto cumulativo preservado.
+
+Às 21h30, com as tentativas anteriores encerradas, o renderizador
+local recebeu a imagem candidata. A imagem da execução 190 ficou
+preservada. O hash da configuração da stack foi conferido antes e
+depois da troca. O gateway retornou HTTP 202 para a retomada pelo
+Markdown. O n8n iniciou a execução 192, tentativa 52, e o orçamento
+registrou a reserva de US$ 3,943500 para a chamada 59. O saldo após
+a reserva ficou em US$ 6,682540.
+
+Às 21h53, a execução 192 encerrou em erro de validação. A chamada 59
+atingiu novamente o limite de 128.000 tokens de saída, dos quais 23.600
+eram de raciocínio. A resposta levou 1.410,943 segundos e ficou
+incompleta. O diagnóstico privado é
+`ANV8D-9869410448ce42aeb21c92b22a390c81`. O protocolo continuou sem PDF,
+com 29 revisões preservadas e US$ 66,157300 comprometidos do teto
+cumulativo aprovado. O saldo final verificado foi de US$ 9,868852.
+
+A reprodução na imagem corrigida confirmou 15 blocos em seis recortes,
+com dez páginas explicitamente pendentes. Dois blocos pertencem à página
+165. Os outros 13 ficam nas páginas 150 a 158. O pedido idêntico para
+165 atingiu o limite nas duas tentativas. Para avançar nessa página, o
+fluxo precisa reduzir o escopo da resposta sem dividir unidades da fonte
+nem reduzir as exigências de validação do inventário.
+
+## 29/11/2026 — Limita a saída da revisão localizada e retoma a página 165
+
+A execução 192 reaproveitou o reparo dos identificadores, mas enviou
+novamente o pedido da página 165 com a mesma assinatura da execução 190.
+A causa da interrupção nessa página era o tamanho da resposta. O novo
+pedido delimita a saída a 12 fichas, solicita referências numeradas e
+orienta a fechar subblocos com unidades inteiras. O validador conserva
+cobertura pendente enquanto faltar parte do inventário. A retomada
+prioriza recortes sem resposta completa para aquele conjunto de páginas.
+
+Na reprodução offline, 29 revisões foram revalidadas e a página 165 foi
+selecionada primeiro com nova assinatura e limite de 12 fichas no
+esquema. O teste sintético confirmou que os subblocos podem ser validados
+em chamadas separadas e só concluem a página com cobertura integral.
+A suíte Python passou com 700 testes e 15 ignorados por falta de Node.js.
+Os 32 testes de contrato passaram com Node.js no host, assim como as
+duas suítes da interface.
+
+O renderizador local recebeu a imagem corrigida com a configuração
+conferida por hash e a imagem da execução 192 preservada. Às 22h22 de
+Brasília, o gateway retornou HTTP 202 e o n8n iniciou a execução 194,
+tentativa 53, a partir do Markdown guardado.
+
+Às 22h28, o fluxo salvou a primeira resposta reduzida da página 165.
+A resposta trouxe 12 fichas e quatro passaram com seus blocos. As oito
+restantes passaram pelas checagens de estrutura e citações literais,
+com a conferência de integridade ainda pendente por dois motivos
+registrados no retorno. O modelo pediu os dados do ato anterior ao
+recorte e a confirmação da legenda do identificador após o processo.
+
+A consulta ao Markdown confirmou que o cabeçalho com o dispositivo e o
+início do anexo está na página 161, fora da janela de 163 a 167. Os
+recortes de 150 a 158 também ficaram sem o cabeçalho da página 147.
+Foi preparada uma imagem que inclui essas páginas e localiza os
+cabeçalhos por linha, mantendo a necessidade de comprovar o vínculo com
+cada unidade. A reprodução confirmou os seis recortes e a suíte passou
+com 701 testes Python e 32 contratos no host. A execução 194 continuava
+ativa com a imagem anterior a essa ampliação de contexto.
+
+Às 22h41, três respostas reduzidas estavam preservadas e a página 165
+tinha dez fichas novas validadas. Os 15 blocos originais continuavam
+com pendências. A chamada 63 estava reservada e o saldo livre era de
+US$ 5,208288 no teto vigente.
+
+O responsável autorizou US$ 15 adicionais para concluir o mesmo
+protocolo com o mesmo modelo. O novo teto cumulativo é de
+US$ 91,026152. Sobre a última posição verificada, o saldo autorizado
+equivale a US$ 20,208288 com a reserva em andamento. A execução 194
+mantém o valor carregado no início. A ampliação será aplicada junto com
+a correção de contexto na próxima retomada, preservando o histórico.
+
+Às 22h53, a execução 194 tinha salvo cinco respostas reduzidas da
+página 165. A reprodução das 34 revisões confirmou 16 fichas novas
+validadas nessa página e o fechamento de um dos seus dois blocos. Restaram
+14 blocos em dez páginas. A chamada 65 foi reservada no teto vigente,
+com US$ 4,708808 livres. A página 165 continuava em revisão.
+
+### 29/11/2026 às 23h52 — Contexto salvo para retomada após reinício
+
+O responsável solicitou continuar a execução e registrar a situação
+para recuperar o trabalho se a máquina travar. Na consulta local das
+23h52 de Brasília, a execução 194, tentativa 53, estava ativa na revisão
+da página 158 e o protocolo seguia sem PDF. O checkpoint guardava 43
+respostas de revisão. A última revalidação tinha 656 fichas aprovadas
+e 14 blocos pendentes em dez páginas. O Markdown persistido tem 198
+páginas e é a fonte da retomada.
+
+A conta acumulava US$ 73,522569 incluindo a reserva da chamada 74.
+O saldo livre da tentativa ativa era de US$ 2,503583. O novo teto de
+US$ 91,026152 já foi autorizado para o mesmo protocolo e destino. Nessa
+posição, equivalia a US$ 17,503583 livres após aplicar a ampliação.
+A autorização para usar o mesmo documento na API direta da OpenAI
+com `gpt-6.1-terra` continua válida dentro desse teto.
+
+Após um reinício, consulte o estado real da última tentativa no n8n e
+no banco. Preserve os volumes `miller-full-local-artifacts` e
+`miller-full-local_automacao_miller_diagnostics_data`. Uma chamada
+interrompida pode ter reserva sem resposta gravada. Preserve essa
+reserva e revalide as respostas completas contra o Markdown salvo.
+
+Se a tentativa tiver encerrado e houver pendências, a imagem local
+`miller-full-local-report-renderer:terra-titulos-20261129` está pronta.
+Ela acrescenta os cabeçalhos de 147 e 161 e mantém o esquema de até
+12 fichas na revisão. Preserve a imagem anterior, recrie somente o
+renderizador local com os mesmos arquivos Compose e aplique
+`ANVISA_TERRA_TEST_BUDGET_MICRODOLLARS=91026152` para esse ensaio. Confira
+o hash da configuração, a saúde e o saldo e use **Reprocessar** pelo
+gateway a partir do Markdown. Mantenha o seletor de diagnóstico que
+vincula as análises e a consolidação já reaproveitadas. O PDF só será
+liberado após a conferência final do inventário e das evidências.
+
+### 29/11/2026 às 23h59 — Aplica a correção de contexto e amplia o teto
+
+A execução 194 encerrou às 23h58 por revisão incompleta, sem PDF.
+Guardou 45 respostas de revisão e concluiu com US$ 70,068976
+comprometidos. A reprodução isolada confirmou 656 fichas aceitas e 14
+blocos em dez páginas explicitamente pendentes. A conferência final
+abrange também as páginas compartilhadas 164, 166 e 167.
+
+O renderizador local recebeu a imagem `terra-titulos-20261129` e o
+teto cumulativo aprovado de US$ 91,026152. A imagem da execução 194 foi
+preservada. A configuração foi conferida por hash e o serviço ficou
+saudável. A reprodução revalidou o checkpoint e confirmou que o primeiro
+pedido novo revisa a página 150 com o cabeçalho da página 147.
+
+O gateway retornou HTTP 202 e iniciou a execução 196, tentativa 54, a
+partir do Markdown salvo. Na consulta inicial, o saldo antes da primeira
+reserva era de US$ 20,957176. O monitoramento continua sob o novo teto.
+
+Na consulta de 30/11 às 00h00 de Brasília, a execução 196 estava ativa
+e a chamada 76 tinha reserva de US$ 3,943500. O saldo livre era de
+US$ 17,013676 no teto ampliado. O checkpoint seguia com 45 respostas.
+
+### 30/11/2026 às 00h07 — Primeiro resultado com o contexto ampliado
+
+A chamada 76 salvou 12 fichas da página 150 e a revalidação literal
+aceitou todas. A execução 194 havia deixado 12 fichas do mesmo recorte
+pendentes por falta dos dados do ato. O checkpoint da execução 196
+passou a 46 respostas de revisão e 668 fichas aceitas. O bloco da
+página 150 ainda precisa concluir o restante do inventário. A chamada
+77 ficou reservada e o saldo livre no novo teto era de US$ 16,766709.
+
+Às 00h12, a segunda resposta da página 150 acrescentou 11 fichas e
+fechou seu bloco pendente. Um trecho sobreposto ao inventário preservado
+ficou fora da incorporação. A página ainda precisa fechar a cobertura.
+A reprodução confirmou 679 fichas aceitas, 47 respostas guardadas e 13
+blocos pendentes. A chamada 78 estava em andamento com US$ 16,491835
+livres no teto aprovado.
+
+### 30/11/2026 às 00h16 — Identifica a sobreposição editorial da página 150
+
+A chamada 78 declarou a página 150 analisada. Seu único bloco novo
+era a linha 3, um cabeçalho de edição do Diário Oficial marcado como
+exclusão e sem IDs de ficha. Essa linha já estava dentro do bloco
+conferido que atravessa a fronteira de 149 para 150. A sobreposição
+mantinha a cobertura da página em aberto.
+
+A correção local descarta somente a repetição literal de um cabeçalho
+de edição em uma única linha já abrangida por um bloco com limites
+exatos. Exige unidades excluídas e sem vínculos. A reprodução aceitou
+a cobertura da página 150 e manteve 679 fichas e 13 blocos pendentes.
+A execução 196 continuava com a imagem anterior, no recorte 151–152.
+Os 703 testes Python e os 32 contratos no host passaram. A imagem de
+continuidade `terra-editorial-20261130` ficou pronta para a próxima
+retomada, caso a cobertura da página 150 continue aberta.
+
+### 30/11/2026 às 00h22 — Corrige a lacuna das páginas intermediárias
+
+A chamada 79 validou duas fichas de 151–152 e deixou outras dez
+pendentes. As dez pendências apontaram a página 148 para confirmar o
+vínculo do ato e da decisão. O pedido mandava o cabeçalho da 147 e o
+intervalo de 149 a 154. A página 148 ficou fora da janela.
+
+O renderizador agora inclui as páginas intermediárias entre um
+cabeçalho anterior encontrado e o recorte em revisão. A reprodução
+confirmou o intervalo de 147 a 154 para 151–152 e o de 161 a 167
+para 165. A imagem local `terra-continuacao-20261130` reúne essa
+correção e o tratamento da linha editorial. Os 703 testes Python
+passaram, com 15 contratos ignorados no contêiner por falta de Node.js.
+A imagem fica pronta para a próxima retomada. A execução 196 segue
+ativa com a imagem `terra-titulos-20261129`.
+
+Às 00h29, a execução 196 guardava 50 respostas. Revalidadas com a
+correção preparada, elas totalizavam 681 fichas aceitas e 13 blocos
+pendentes em nove páginas explícitas. A página 150 ficou analisada na
+reprodução. O recorte 151–152 ainda precisava da página 148. A chamada
+81 estava em andamento para 153–156, com US$ 15,736289 livres.
+
+Às 00h43, os recortes das páginas 153–156 e 157 tinham respostas
+preservadas, com as pendências de continuidade ainda abertas na imagem
+em uso. O checkpoint estava com 52 respostas de revisão. A chamada 83
+prosseguia para 158, com US$ 15,135317 livres. A correção que inclui as
+páginas intermediárias permanece pronta para a próxima retomada.
+
+Às 00h50, a primeira resposta da página 158 acrescentou cinco fichas
+validadas. A reprodução com a próxima imagem confirmou 686 fichas
+aceitas, 53 respostas de revisão e 13 blocos abertos em nove páginas
+explícitas. A chamada 84 continuava na página 158, com US$ 14,875297
+livres no teto do ensaio.
+
+### 30/11/2026 às 01h01 — Encerra 196 e retoma com a sequência completa de páginas
+
+A execução 196 encerrou por revisão incompleta, sem PDF. A chamada 85
+guardou a resposta da página 165, com nove fichas ainda pedindo a
+página 162. O pedido tinha enviado o cabeçalho de 161 e as páginas 163
+a 167. O checkpoint guardou 55 respostas e US$ 72,717419 comprometidos.
+O saldo no teto aprovado ficou em US$ 18,308733.
+
+A reprodução com `terra-continuacao-20261130` confirmou 686 fichas
+aceitas, página 150 analisada e 13 blocos em nove páginas explícitas.
+O próximo pedido é 151–152 com contexto contíguo de 147 a 154. Os
+pedidos seguintes também conservam a sequência entre cabeçalho e alvo.
+A recuperação após reinício continua pelo mesmo Markdown e pelos
+mesmos volumes privados identificados no registro anterior.
+
+Às 01h02, o renderizador local ficou saudável com a imagem
+`terra-continuacao-20261130`. A imagem da execução 196 foi preservada,
+e o hash da configuração confirmou o mesmo teto e os mesmos parâmetros
+do protocolo. O gateway retornou HTTP 202. A execução 198, tentativa
+55, retomou o Markdown com 55 respostas guardadas e US$ 18,308733
+disponíveis antes da primeira reserva.
+
+Às 01h09, a primeira resposta da execução 198 com a página intermediária
+148 passou integralmente. O checkpoint guardou 56 respostas e a
+reprodução confirmou 12 fichas novas de 151–152, totalizando 698 fichas
+aceitas. Os blocos dessas páginas ainda precisam completar o inventário.
+A chamada 87 estava ativa com US$ 14,097084 livres.
+
+Às 01h19, três respostas com a janela completa tinham acrescentado
+36 fichas validadas. O checkpoint acumulava 58 respostas e 722 fichas
+aceitas. A revalidação fechou a página 151 e reduziu o inventário alvo
+para 11 blocos em oito páginas explicitamente pendentes. A chamada 89
+passou para a página 152, com US$ 13,567933 livres.
+
+Às 01h29, a página 152 passou na conferência. O checkpoint guardava
+60 respostas e 737 fichas aceitas. Restaram dez blocos em sete páginas
+explicitamente pendentes. A chamada 91 avançou para 153–156 com o
+contexto de 147 a 158, e o saldo livre era de US$ 13,049366.
+
+Às 01h46, a reprodução fechou a página 153 e confirmou 773 fichas
+aceitas. O checkpoint tinha 63 respostas. Restaram oito blocos em seis
+páginas explícitas. A chamada 94 seguia em 154–156 com US$ 12,158733
+livres e o mesmo contexto contínuo.
+
+Às 01h56, a página 154 também ficou validada. A reprodução confirmou
+797 fichas aceitas em 65 respostas guardadas, com seis blocos em cinco
+páginas explícitas. A chamada 96 prosseguia em 155–156. O saldo livre
+era de US$ 11,573936, com a reserva dessa chamada já contabilizada.
+
+Às 02h14, a revalidação fechou a página 155 e confirmou 832 fichas
+aceitas em 68 respostas. Restava um bloco por página em 156, 157, 158
+e 165. A chamada 99 prosseguia na página 156, com US$ 10,544866 livres.
+O checkpoint continua sendo gravado no volume privado.
+
+### 30/11/2026 às 02h20 — Valida a página 156 e recupera falha de conexão
+
+A resposta da chamada 99 fechou a página 156. A reprodução do checkpoint
+confirmou 839 fichas aceitas em 69 respostas. Restaram três blocos, em
+157, 158 e 165. A execução 198 encerrou em 02h19 quando a chamada 100
+falhou na abertura da conexão. O diagnóstico registrou `conexao` em
+`abertura`, sem resposta completa nem métricas de consumo.
+
+O orçamento preservou a reserva de US$ 3,943500 da chamada 100. O
+compromisso conservador ficou em US$ 80,783951, com US$ 10,242201 no
+teto aprovado. A verificação de TLS com o provedor a partir do
+renderizador passou sem enviar documento ou credencial. Uma reprodução
+offline confirmou que o primeiro pedido novo seria a página 157.
+
+O gateway retornou HTTP 202 e a execução 200 retomou o Markdown salvo
+às 02h20. A mesma imagem de continuidade e o mesmo teto permanecem
+ativos. Após um reinício, consulte o estado dessa execução e preserve
+o checkpoint e a reserva da chamada 100.
+
+Às 02h32, duas respostas na execução 200 fecharam a página 157.
+A reprodução confirmou 861 fichas aceitas em 71 respostas guardadas.
+Restavam dois blocos, nas páginas 158 e 165. A chamada 103 prosseguia
+para 158, com US$ 5,669723 livres dentro do teto aprovado.
+
+### 30/11/2026 às 02h51 — Fecha a página 165 e delimita o bloco da 158
+
+A execução 200 encerrou com revisão incompleta da página 158. A página
+165 passou na última resposta, agora com a continuidade de 161 a 167.
+A reprodução confirmou 873 fichas aceitas e 74 respostas guardadas.
+Restou um bloco, na página 158. Antes da nova reserva, o compromisso
+era de US$ 82,327256, com US$ 8,698896 disponíveis no teto autorizado.
+
+As três sobreposições registradas em 158 reutilizavam IDs já vinculados
+a outros intervalos. Os limites literais do bloco em aberto também
+eram repetidos. A correção mantém o bloqueio de IDs duplicados, indica
+que unidades distintas exigem IDs próprios e usa todas as posições
+possíveis para localizar o que ainda carece de revisão. O pedido novo
+destaca 158/L134–L161 e 158/L181–L213, mantendo o intervalo maior como
+contexto para a unidade. A imagem `terra-lacunas-20261130` foi
+reproduzida sem rede sobre o checkpoint. O próximo recorte é 158.
+
+Os 704 testes Python passaram, com 15 contratos ignorados no contêiner
+por falta de Node.js. Às 02h52, a imagem foi aplicada somente ao
+renderizador local, com os volumes e o teto preservados. O gateway
+retornou HTTP 202 e a execução 202, tentativa 57, retomou o mesmo
+Markdown com 74 respostas guardadas. Após eventual reinício, este é
+o ponto mais recente de recuperação, sujeito à consulta do estado real.
+
+### 30/11/2026 às 03h00 — Separa dúvidas de pertinência e pendências técnicas
+
+A execução 202 encerrou às 02h57 com o mesmo bloco da página 158 em
+aberto. O checkpoint passou a 75 respostas. O saldo antes de outra
+reserva ficou em US$ 8,397427, com US$ 82,628725 comprometidos.
+
+A resposta trouxe oito fichas, com as provas técnicas aceitas para as
+fichas de destino pendente. Os blocos vieram marcados como revisados
+com dúvidas de pertinência na lista de pendências técnicas. Três
+ocorrências também reutilizaram IDs de outros intervalos e vieram sem
+ficha nova. Por isso as unidades ficaram fora do inventário aprovado.
+
+O pedido agora orienta usar a linha inicial no sufixo dos IDs de
+fichas novas e guardar as dúvidas de pertinência na justificativa da
+ficha pendente. O inventário revisado exige a lista de pendências
+técnicas vazia. A reprodução sem rede conservou as 873 fichas aceitas
+e mostrou um novo pedido para as duas lacunas da página 158. A imagem
+preparada é `terra-pendencias-20261130`.
+
+Às 03h01, a execução 204, tentativa 58, retomou a página 158 com a
+imagem corrigida, após 704 testes Python aprovados. Os volumes e o
+teto foram preservados e a imagem anterior ficou disponível. Este é
+o ponto mais recente de recuperação após reinício.
+
+### 30/11/2026 às 03h07 — Conclui o protocolo das 198 páginas e verifica o PDF
+
+A execução local 204, tentativa 58, fechou a última lacuna da página
+158 às 03h07 de Brasília. O protocolo chegou a `concluido`, na etapa
+`relatorio_pronto`. A reprodução em modo somente leitura e sem rede
+reutilizou as 76 revisões guardadas, confirmou a cobertura das 198
+páginas e aceitou 884 fichas, com zero blocos pendentes. A validação
+técnica preserva a conferência humana da interpretação regulatória.
+
+O PDF de 20 páginas A4 foi conferido visualmente e baixado pelo endpoint
+autenticado, com HTTP 200 e `application/pdf`. O SHA-256 e os 38.308
+bytes conferiram com o artefato registrado. A mesma rota devolveu HTTP 403
+sem autenticação. A extração confirmou texto dentro dos limites nas 20
+páginas. O PDF resumido apresenta 235 de 722 fichas incluídas ou com
+pertinência pendente. O Markdown do relatório preserva o detalhamento.
+
+O controle de orçamento terminou com 107 chamadas registradas e
+US$ 82,939540 comprometidos, incluindo as reservas mantidas de chamadas
+sem uso informado. Restaram US$ 8,086612 no teto de US$ 91,026152. A
+reprodução e a checagem do PDF não fizeram chamadas adicionais.
+
+Para consultar após reinício, localize o protocolo no painel local
+autenticado com a stack `miller-full-local` e seus volumes existentes. Banco,
+artefatos e checkpoints registram o resultado. Se o painel estiver
+indisponível, confira se a stack e seus volumes foram restaurados
+antes de qualquer reprocessamento. Consulte o [guia da stack local](deploy/full-local/README.md).
+
+O log de eventos do n8n confirma `n8n.workflow.success` às 03h07min32s,
+após o sucesso do nó final `State - Report persisted`. Às 03h13, a
+consulta confirmou zero execuções ativas. A linha interna consultada
+antes da limpeza ainda trazia `running`, com `deletedAt` preenchido.
+Esse estado vem da política `saveDataSuccessExecution: none`, que
+marca o histórico de sucesso para limpeza e mantém a conclusão do
+protocolo no banco da aplicação. Nenhum reprocessamento é necessário.

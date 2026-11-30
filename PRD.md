@@ -1252,8 +1252,8 @@ As chamadas que recebem Markdown numerado incluem grupos de leitura de até
 seis páginas contíguas. Os grupos organizam a conferência dentro da mesma
 resposta e as linhas da fonte determinam as fronteiras de cada unidade.
 Se a terceira chamada tiver complementos, cada parte afetada devolve sua
-revisão. Uma lacuna técnica remanescente fica no bloco e nas páginas afetadas,
-mantém a resposta no diagnóstico e interrompe a tentativa.
+revisão. No Luna, uma lacuna técnica remanescente fica no bloco e nas páginas
+afetadas, mantém a resposta no diagnóstico e interrompe a tentativa.
 A síntese cita IDs de fichas incluídas ou pendentes e integra o PDF único e o
 relatório Markdown.
 As fichas e evidências validadas permanecem no relatório e no pacote de
@@ -1282,8 +1282,44 @@ A retomada Luna reutiliza o Markdown persistido e refaz as fases de análise
 e síntese quando ainda não houver relatório validado. Os checkpoints Terra
 ficam preservados para a retomada com o modelo original.
 
-O ensaio autorizado com `gpt-6.1-terra` na API direta reutiliza essa
-mesma divisão, validação e consolidação. O complemento local limita o
+O ensaio autorizado com `gpt-6.1-terra` na API direta mantém essa divisão,
+as duas análises em sequência e a terceira chamada de consolidação.
+Se a consolidação ficar incompleta, o renderizador preserva blocos, fichas e
+vínculos que passarão à etapa final somente após a conferência literal.
+Envia os blocos ainda pendentes em chamadas adicionais, com as páginas
+necessárias para confirmar seus limites e continuações. Cada chamada
+adicional passa pela mesma validação. Uma divergência com ficha conferida
+fica pendente para nova revisão, com o conteúdo original preservado.
+Na revisão localizada, o renderizador recupera o `P` omitido no marcador
+de página de uma ficha e dos seus vínculos no inventário. O número da
+página e o sufixo passam pela validação, incluindo a detecção de colisões.
+O esquema de cada revisão localizada pede até 12 fichas novas ou em
+revisão. Um bloco grande pode ser revisto em partes com limites comprovados
+entre unidades inteiras. A página continua pendente até que a análise
+obtenha cobertura integral. A retomada prioriza recortes que ainda não
+têm resposta completa para aquele conjunto de páginas.
+Quando a janela de revisão omite um cabeçalho anterior de resolução,
+o renderizador inclui sua referência numerada, a página do cabeçalho e as
+páginas intermediárias até o recorte. As evidências da fonte ainda precisam
+demonstrar o vínculo do ato com a unidade.
+Se um limite literal se repetir, a revisão considera todas as posições
+possíveis e informa somente os intervalos que ainda exigem prova, depois
+de descontar a cobertura já validada. Fichas de unidades em intervalos
+distintos precisam de identificadores próprios.
+Quando a unidade inteira requer um intervalo maior, o pedido destaca as
+linhas ainda sem cobertura e preserva o intervalo maior como contexto.
+Uma dúvida de pertinência permanece na justificativa da ficha de destino
+pendente. O inventário registra pendências técnicas de cobertura, vínculos
+e evidências dos blocos.
+Na revisão localizada, um cabeçalho editorial do Diário Oficial
+repetido pode ser descartado quando ocupa uma única linha já coberta por
+um bloco validado e vem como exclusão sem vínculos com fichas. O bloco
+anterior e suas evidências ficam preservados.
+O resultado parcial fica no volume privado. Após essas revisões, o
+renderizador monta a síntese a partir das fichas validadas e gera um PDF
+único somente com cobertura e inventário integrais.
+
+O complemento local limita o
 ensaio a um protocolo e aplica, por padrão, um teto cumulativo de US$ 30.
 O teto pode ser ajustado quando o responsável aprova um novo valor, com
 as tentativas anteriores preservadas na conta.
@@ -1296,9 +1332,12 @@ Quando as respostas completas de análise estiverem preservadas e vinculadas
 pelos diagnósticos privados, o ensaio Terra pode revalidá-las contra o Markdown
 e retomar pela etapa seguinte. A retomada precisa apontar para o diagnóstico
 do mesmo protocolo e modelo e registrar a origem de cada resposta.
-Depois de uma consolidação rejeitada, uma nova tentativa da etapa final
-pode recuperar essas duas análises pelo encadeamento registrado. A resposta
-final rejeitada não é incorporada ao relatório.
+Depois de uma consolidação incompleta, a retomada pode recuperar pelo
+encadeamento as duas análises e os blocos aproveitáveis da consolidação.
+Respostas adicionais guardadas são revalidadas a partir do mesmo escopo
+e do Markdown persistido. Se o saldo não cobrir a próxima chamada ou se
+o processamento esgotar os recortes pendentes sem obter cobertura integral,
+a aplicação guarda o diagnóstico e bloqueia o PDF.
 
 ## Decisão de arquitetura híbrida — 2026-10-27
 

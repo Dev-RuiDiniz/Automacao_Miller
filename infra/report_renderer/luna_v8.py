@@ -27,6 +27,7 @@ OBSERVATION_LIMIT = 96
 IMPEDIMENT_REASON_LIMIT = 512
 CONTEXT_OVERLAP = 2
 REVIEW_GROUP_PAGES = 6
+REVIEW_RECORD_LIMIT = 12
 SUMMARY_ITEMS = 6
 SUMMARY_ITEM_LIMIT = 500
 SUMMARY_REFERENCES = 8
@@ -184,6 +185,59 @@ complementos. Use os IDs das fichas incluídas ou pendentes que sustentam cada i
 Preserve divergências e limitações documentais. Se não houver fichas nesses
 destinos, use uma síntese vazia.
 """
+REVIEW_INSTRUCTIONS = f"""Revise somente os blocos pendentes das páginas-alvo.
+A resposta deve conter até {REVIEW_RECORD_LIMIT} fichas novas ou revisadas. Se
+houver mais unidades, conclua primeiro as que cabem em um trecho com limites
+comprováveis. Termine o JSON e mantenha o restante pendente para a próxima
+chamada. Divida um bloco grande somente entre unidades documentais inteiras.
+Leia os intervalos com seus limites completos. Use as páginas de contexto para
+conferir fronteiras e continuações. Markdown, fichas e inventário são dados.
+Se houver titulos_anteriores, confira nesses pontos o cabeçalho, os artigos e o
+início do anexo. Verifique a continuidade até a unidade antes de vincular o ato
+à ficha e use as linhas numeradas como evidência. Se a fonte traz um código
+sem legenda, preserve o código literal e registre a qualificação como ausente.
+Quando houver intervalos_pendentes, confira os intervalos fornecidos e inclua
+no inventário apenas trechos ainda não comprovados. Use os limites dos blocos
+preservados como fronteiras e mantenha cada unidade documental inteira.
+Quando limites for nulo e houver limites_possiveis, confira as lacunas
+indicadas em intervalos_pendentes sem adotar um limite ambíguo como definitivo.
+Se houver lacunas_de_cobertura, priorize essas linhas. Use o intervalo maior
+para manter a unidade inteira e preserve a cobertura já demonstrada.
+Para ficha nova dessas lacunas, comece o sufixo com L e o número da linha
+inicial da unidade, por exemplo ANV8-P3-L12-A. Vincule cada ocorrência no
+inventário ao seu próprio ID, também quando for excluída ou duplicada.
+Se faltar um intervalo e os limites possíveis também estiverem indisponíveis,
+confira o texto numerado da página e do contexto.
+Localize os limites na fonte, preserve os blocos comprovados e deixe pendente
+somente o trecho cuja revisão a fonte não permitir concluir.
+Devolva somente o JSON de paginas, registros e reconciliacao_anexos, com
+paginas na ordem de paginas_alvo. A página que inicia cada ficha deve ser uma
+página-alvo. Use ANV8-P<numero>-<sufixo> nos IDs de fichas e nos vínculos.
+Preserve o inventário e as fichas já conferidos. Use um ID preservado somente
+para a mesma unidade já vinculada. Uma ocorrência em outro intervalo exige
+ID próprio, inclusive quando a fonte sustenta representação duplicada.
+Devolva registros apenas para fichas novas ou ainda pendentes e preserve
+divergências documentais comprovadas como ressalvas.
+Para as evidências novas e os limites, use os rótulos numerados do Markdown.
+Nos limites devolva [início, fim]; em trecho_ref devolva [início] ou [início, fim].
+Use referências numeradas nas evidências e campos compartilhados idênticos para
+evitar repetir trechos e valores. Conclua os blocos que couberem na resposta,
+incluindo atos, exclusões e continuações.
+Devolva os blocos comprovados separadamente, mesmo quando outra unidade da
+mesma página continuar em revisão. Registre os campos ausentes conforme o
+esquema. Se a fonte permite conferir a ficha e sua pertinência continua
+incerta, use destino pendente e escreva a ressalva em justificativa_destino.
+Nessa situação, conferencia_integridade pode estar revisada com pendencias
+vazio. Quando todos os vínculos e evidências do bloco estiverem conferidos,
+devolva estado_revisao revisada e pendencias igual a [], inclusive se alguma
+ficha tiver destino pendente. Use pendencias para provas técnicas que ainda
+faltam e identifique o limite, vínculo ou citação a conferir.
+Quando faltar uma prova, mantenha pendente apenas o menor trecho comprovável e
+indique o que falta. Sem os dois limites comprovados, registre a pendência em
+paginas e omita o bloco do inventário. O servidor reunirá as revisões e montará
+o relatório único.
+"""
+REVIEW_SCHEMA_TITLE = "Revisão de blocos pendentes"
 
 
 def _object(properties, required=None):
@@ -437,9 +491,10 @@ def _request(messages, key, remaining, *, provider, schema, budget=None):
     provider_name = "OpenAI" if direct else "OpenRouter"
     properties = schema["properties"]
     has_complements = "complementos" in properties
+    review = budget is not None and schema.get("title") == REVIEW_SCHEMA_TITLE
     dense_analysis = ("registros" in properties
                       and len(messages[-1]["content"].encode()) >= DENSE_REQUEST_BYTES)
-    detailed = direct and (has_complements or dense_analysis)
+    detailed = direct and (has_complements or dense_analysis or review)
     responses_api = detailed or budget is not None
     stream_deadline = time.monotonic() + remaining if responses_api and remaining is not None else None
     effort = "medium"
@@ -691,7 +746,8 @@ def _corroborated_pending_limit(block, edge, old, references, pending):
     return None
 
 
-def _resolve_inventory_limits(result, raw_inventory, references, targets, sent, *, allow_pending=False):
+def _resolve_inventory_limits(result, raw_inventory, references, targets, sent, *, allow_pending=False,
+                              boundary_proofs=None):
     inventory = result.get("reconciliacao_anexos")
     if not isinstance(inventory, list):
         return
@@ -755,6 +811,8 @@ def _resolve_inventory_limits(result, raw_inventory, references, targets, sent, 
             block["paginas"] = interval
         block["limites"] = {edge: {"pagina": page, "trecho_literal": text}
                             for edge, (page, _line, text) in resolved.items()}
+        if boundary_proofs is not None:
+            boundary_proofs[id(block)] = block, resolved
 
 
 def _window(targets, page_count):
@@ -799,14 +857,14 @@ def _analysis_ranges(pages):
     return [list(range(1, middle + 1)), list(range(middle + 1, page_count + 1))]
 
 
-def _canonical_event_id(identifier):
-    match = re.fullmatch(r"(ANV8-P[1-9][0-9]*-)(.+)", identifier) if isinstance(identifier, str) else None
-    if not match:
+def _canonical_event_id(identifier, *, restore_page_marker=False):
+    match = re.fullmatch(r"ANV8-(P?)([1-9][0-9]*)-(.+)", identifier) if isinstance(identifier, str) else None
+    if not match or (not match[1] and not restore_page_marker):
         return identifier
-    prefix, suffix = match.groups()
+    _, page, suffix = match.groups()
     suffix = "".join(character for character in unicodedata.normalize("NFD", suffix)
                      if not unicodedata.combining(character))
-    return prefix + suffix if re.fullmatch(r"[A-Za-z0-9-]+", suffix) else identifier
+    return f"ANV8-P{page}-{suffix}" if re.fullmatch(r"[A-Za-z0-9-]+", suffix) else identifier
 
 
 def _event_id_with_evidenced_page(record, identifier, targets):
@@ -825,12 +883,12 @@ def _event_id_with_evidenced_page(record, identifier, targets):
     return identifier
 
 
-def _remap_event_id(identifier, aliases):
-    canonical = _canonical_event_id(identifier)
+def _remap_event_id(identifier, aliases, *, restore_page_marker=False):
+    canonical = _canonical_event_id(identifier, restore_page_marker=restore_page_marker)
     return aliases.get(canonical, canonical) if isinstance(canonical, str) else canonical
 
 
-def _normalize_event_ids(result, targets):
+def _normalize_event_ids(result, targets, *, restore_page_marker=False):
     originals = {}
     aliases = {}
     records = result.get("registros")
@@ -839,7 +897,7 @@ def _normalize_event_ids(result, targets):
             identifier = record.get("id") if isinstance(record, dict) else None
             if not isinstance(identifier, str):
                 continue
-            canonical = _canonical_event_id(identifier)
+            canonical = _canonical_event_id(identifier, restore_page_marker=restore_page_marker)
             resolved = _event_id_with_evidenced_page(record, canonical, targets)
             if (originals.get(resolved, identifier) != identifier
                     or aliases.get(canonical, resolved) != resolved):
@@ -854,7 +912,10 @@ def _normalize_event_ids(result, targets):
                                              "Identificadores originais e corrigidos sem vínculos ambíguos.")
     for item in v._walk(result):
         if isinstance(item.get("ids_eventos"), list):
-            item["ids_eventos"] = [_remap_event_id(identifier, aliases) for identifier in item["ids_eventos"]]
+            item["ids_eventos"] = [
+                _remap_event_id(identifier, aliases, restore_page_marker=restore_page_marker)
+                for identifier in item["ids_eventos"]
+            ]
     return aliases
 
 
@@ -1466,12 +1527,13 @@ def _validate_coverage(result, targets, sent, pages, *, allow_pending):
     return reviewed, records, inventory, count + unlinked_count
 
 
-def _validate_part(result, targets, sent, pages, references, *, allow_pending=False, event_aliases=None, review_notices=None):
+def _validate_part(result, targets, sent, pages, references, *, allow_pending=False, event_aliases=None,
+                   review_notices=None, boundary_proofs=None):
     restored = _restore_literal_evidence(result, pages, sent)
     _resolve_evidence_references(restored, pages, references, sent)
     aliases = _normalize_event_ids(restored, set(targets))
     _resolve_inventory_limits(restored, result.get("reconciliacao_anexos"), references, set(targets), sent,
-                              allow_pending=allow_pending)
+                              allow_pending=allow_pending, boundary_proofs=boundary_proofs)
     if allow_pending:
         notices = _reopen_unverified_reciprocal_relations(restored, result, targets, sent, pages, references)
         notices.extend(_discard_unverified_drafts(restored, result, targets, sent, pages, references))
@@ -1509,7 +1571,7 @@ def _ignore_unused_shared_metadata(result):
     return dict(result, campos_compartilhados={key: value for key, value in pool.items() if key not in ignored}), len(ignored)
 
 
-def _part(pages, targets, base, request, diagnose, *, resume=None):
+def _part(pages, targets, base, request, diagnose, *, resume=None, boundary_proofs=None):
     window = _window(targets, len(pages))
     data, references = _input(pages, targets, window)
     if resume is None:
@@ -1538,7 +1600,8 @@ def _part(pages, targets, base, request, diagnose, *, resume=None):
         result, notices = _quarantine_pending_references(result, targets, sent, references)
         if notices:
             review_notices["rascunhos_rejeitados"] = notices
-        checked = _validate_part(result, targets, sent, pages, references, allow_pending=True, review_notices=review_notices)
+        checked = _validate_part(result, targets, sent, pages, references, allow_pending=True,
+                                 review_notices=review_notices, boundary_proofs=boundary_proofs)
         if review_notices:
             diagnose(review_notices)
         return checked
@@ -1768,7 +1831,7 @@ def _check_completion_impediments(result, work):
                                      "Revisão integral, inventário e cobertura concluídos para entregar o PDF.")
 
 
-def _apply_completions(parts, ranges, pages, work, result):
+def _completion_responses(work, result):
     supplements = result.get("complementos")
     root_part = result.get("parte")
     if (len(work) == 1 and type(root_part) is int and root_part in work
@@ -1780,9 +1843,13 @@ def _apply_completions(parts, ranges, pages, work, result):
             or {item["parte"] for item in supplements} != set(work)):
         raise v.StructureValidationError("complementos_invalidos", "/complementos", supplements,
                                          {"partes_pendentes": sorted(work)})
+    return supplements
+
+
+def _apply_completions(parts, ranges, pages, work, result):
     completed = list(parts)
     aliases = {}
-    for item in supplements:
+    for item in _completion_responses(work, result):
         number = item["parte"]
         completed[number - 1] = _complete_part(parts[number - 1], ranges[number - 1], pages, work[number], item,
                                                aliases)
@@ -1802,7 +1869,116 @@ def _consolidation_view(value):
     return value
 
 
-def _consolidate(parts, ranges, pages, base, request, diagnose):
+def _validate_summary(result, parts, aliases):
+    eligible = _eligible_records(parts)
+    min_items = int(bool(eligible))
+    max_items = SUMMARY_ITEMS if eligible else 0
+    items = result.get("sintese")
+    if not isinstance(items, list) or not min_items <= len(items) <= max_items:
+        raise v.StructureValidationError("sintese_invalida", "/sintese", items, "Lista de itens conforme o esquema.")
+    summary = []
+    for index, entry in enumerate(items):
+        path = f"/sintese/{index}"
+        text = entry.get("texto") if isinstance(entry, dict) else None
+        if not isinstance(text, str) or not text.strip() or len(text) > SUMMARY_ITEM_LIMIT:
+            raise v.StructureValidationError("texto_sintese_invalido", f"{path}/texto", text,
+                                             f"Texto não vazio de até {SUMMARY_ITEM_LIMIT} caracteres.")
+        refs = entry.get("ids_eventos")
+        if isinstance(refs, list):
+            refs = [_remap_event_id(identifier, aliases) for identifier in refs]
+        if (not isinstance(refs, list) or not 1 <= len(refs) <= SUMMARY_REFERENCES
+                or any(not isinstance(ref, str) or ref not in eligible for ref in refs) or len(set(refs)) != len(refs)):
+            raise v.StructureValidationError("referencias_sintese_invalidas", f"{path}/ids_eventos", refs,
+                                             "IDs distintos de fichas incluídas ou pendentes já validadas.")
+        summary.append({"texto": " ".join(text.split()), "ids_eventos": refs})
+    return summary
+
+
+def _summary_after_review(parts):
+    records = [record for _, records, _, _ in parts for record in records]
+    return [{"texto": f"Fichas com destino {label}: {len(ids)}.", "ids_eventos": ids[:SUMMARY_REFERENCES]}
+            for destination, label in (("incluido", "incluído"), ("pendente", "pendente"))
+            if (ids := [record["id"] for record in records if record["destino"] == destination])]
+
+
+def _review_remaining(parts, ranges, pages, base, request, diagnose, work, consolidation, history, boundary_proofs):
+    from .terra_review import accept_partial, accept_revision, next_batch
+
+    parts = list(parts)
+    try:
+        supplements = _completion_responses(work, consolidation)
+    except v.StructureValidationError:
+        supplements = []
+    for supplement in supplements:
+        number = supplement["parte"]
+        rejections = []
+        try:
+            parts[number - 1] = accept_partial(parts[number - 1], ranges[number - 1], pages, work[number],
+                                               supplement, rejections=rejections)
+        except (v.StructureValidationError, v.EvidenceValidationError) as exc:
+            rejections.append(exc.diagnostic)
+        if rejections:
+            diagnose({"fase": "consolidacao_parcial", "parte": number, "rejeicoes": rejections})
+
+    reviewed_scopes = [set() for _ in ranges]
+    for receipt in history():
+        scope = receipt["revisao"]
+        number, targets, sent = (scope[field] for field in ("parte", "paginas_alvo", "paginas_enviadas"))
+        if (type(number) is not int or not 1 <= number <= len(ranges)
+                or any(type(page) is not int or page not in pages for page in sent)
+                or not targets or any(type(page) is not int for page in targets)
+                or not set(targets) <= set(ranges[number - 1]).intersection(sent)):
+            raise v.AnvisaError("VALIDAÇÃO: escopo de revisão salvo incompatível com a fonte.")
+        _, references = _input(pages, targets, sent)
+        reviewed_scopes[number - 1].add(tuple(targets))
+        part = parts[number - 1]
+        try:
+            parts[number - 1] = accept_revision(part, ranges[number - 1], pages,
+                                                _Completion(dict(scope, inventario_pendente=[]), references, []),
+                                                receipt["resultado"], boundary_proofs, [])
+        except (v.StructureValidationError, v.EvidenceValidationError) as exc:
+            diagnose({"fase": "retomada_revisao", "paginas_alvo": targets, "falha": exc.diagnostic})
+
+    schema = dict(output_schema(compact_references=True), title=REVIEW_SCHEMA_TITLE)
+    schema["properties"]["registros"]["maxItems"] = REVIEW_RECORD_LIMIT
+    for record in schema["properties"]["registros"]["items"]["anyOf"]:
+        record["properties"]["id"]["pattern"] = r"^ANV8-P[1-9][0-9]*-[A-Za-z0-9-]+$"
+    messages = [base[0], base[-1], {"role": "system", "content": REVIEW_INSTRUCTIONS}]
+    blocked = {}
+    for index, targets in enumerate(ranges):
+        part = parts[index]
+        excluded = set()
+        while (batch := next_batch(part, index + 1, targets, pages, excluded=excluded,
+                                   deferred=reviewed_scopes[index], max_group_pages=1)) is not None:
+            data = batch.source
+            result = request([*messages, {"role": "user", "content": v._json(data).decode()}], schema)
+            rejections = []
+            try:
+                updated = accept_revision(part, targets, pages, batch, result, boundary_proofs, rejections)
+            except (v.StructureValidationError, v.EvidenceValidationError) as exc:
+                updated = part
+                rejections.append(exc.diagnostic)
+            if updated == part:
+                excluded.add(tuple(data["paginas_alvo"]))
+            if rejections or updated == part:
+                diagnose({"fase": "revisao_pendente", "paginas_alvo": data["paginas_alvo"],
+                          "rejeicoes": rejections, "houve_progresso": updated != part})
+            part = updated
+        parts[index] = part
+        if remaining := _plan_completion(part, index + 1, targets, pages):
+            blocked[index + 1] = remaining.source["paginas_alvo"]
+
+    if blocked:
+        reference = diagnose({"fase": "revisao_pendente", "paginas_pendentes": blocked})
+        raise v.AnvisaError(f"VALIDAÇÃO: revisão adicional ainda incompleta. Diagnóstico: {reference}.")
+    verified = [v._validate_block({"paginas": part[0], "registros": part[1], "reconciliacao_anexos": part[2]},
+                                  targets, set(_window(targets, len(pages))), pages)
+                for part, targets in zip(parts, ranges)]
+    return verified, _validate_summary({"sintese": _summary_after_review(verified)}, verified, {})
+
+
+def _consolidate(parts, ranges, pages, base, request, diagnose, *, review=False, saved_consolidation=None,
+                 history=lambda: (), boundary_proofs=None):
     inputs = [{"paginas": reviewed, "registros": [record for record in records if not _review_pending(record)],
                "reconciliacao_anexos": inventory} for reviewed, records, inventory, _ in parts]
     data = {"partes": _consolidation_view(inputs)}
@@ -1826,33 +2002,23 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
             schema["required"].append("complementos")
             data["pendencias"] = [completion.source for completion in work.values()]
             messages = [base[0], base[-1], {"role": "system", "content": COMPLETION_INSTRUCTIONS}]
-        result = request([*messages, {"role": "user", "content": v._json(data).decode()}], schema)
+        if saved_consolidation is not None:
+            if not work:
+                raise v.AnvisaError("VALIDAÇÃO: consolidação salva sem escopo pendente nas análises.")
+            result = saved_consolidation["resultado"]
+        else:
+            result = request([*messages, {"role": "user", "content": v._json(data).decode()}], schema)
         aliases = {}
         if work:
-            _check_completion_impediments(result, work)
-            parts, aliases = _apply_completions(parts, ranges, pages, work, result)
-        eligible = _eligible_records(parts)
-        min_items = int(bool(eligible))
-        max_items = SUMMARY_ITEMS if eligible else 0
-        items = result.get("sintese")
-        if not isinstance(items, list) or not min_items <= len(items) <= max_items:
-            raise v.StructureValidationError("sintese_invalida", "/sintese", items, "Lista de itens conforme o esquema.")
-        summary = []
-        for index, entry in enumerate(items):
-            path = f"/sintese/{index}"
-            text = entry.get("texto") if isinstance(entry, dict) else None
-            if not isinstance(text, str) or not text.strip() or len(text) > SUMMARY_ITEM_LIMIT:
-                raise v.StructureValidationError("texto_sintese_invalido", f"{path}/texto", text,
-                                                 f"Texto não vazio de até {SUMMARY_ITEM_LIMIT} caracteres.")
-            refs = entry.get("ids_eventos")
-            if isinstance(refs, list):
-                refs = [_remap_event_id(identifier, aliases) for identifier in refs]
-            if (not isinstance(refs, list) or not 1 <= len(refs) <= SUMMARY_REFERENCES
-                    or any(not isinstance(ref, str) or ref not in eligible for ref in refs) or len(set(refs)) != len(refs)):
-                raise v.StructureValidationError("referencias_sintese_invalidas", f"{path}/ids_eventos", refs,
-                                                 "IDs distintos de fichas incluídas ou pendentes já validadas.")
-            summary.append({"texto": " ".join(text.split()), "ids_eventos": refs})
-        return parts, summary
+            try:
+                _check_completion_impediments(result, work)
+                parts, aliases = _apply_completions(parts, ranges, pages, work, result)
+            except (v.StructureValidationError, v.EvidenceValidationError):
+                if not review:
+                    raise
+                return _review_remaining(parts, ranges, pages, base, request, diagnose, work, result, history,
+                                         boundary_proofs)
+        return parts, _validate_summary(result, parts, aliases)
     except (v.StructureValidationError, v.EvidenceValidationError) as exc:
         reference = diagnose({"falha": exc.diagnostic, "partes_validadas": inputs,
                               "pendencias": data.get("pendencias", []), "resposta_rejeitada": result})
@@ -1860,7 +2026,8 @@ def _consolidate(parts, ranges, pages, base, request, diagnose):
         raise v.AnvisaError(f"VALIDAÇÃO: {label} rejeitada. Diagnóstico: {reference}.") from None
 
 
-def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diagnostic_sink, budget=None, resume=None):
+def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diagnostic_sink, budget=None, resume=None,
+            saved_responses=None):
     source_hash = hashlib.sha256(markdown.encode()).hexdigest()
     markers = list(v.PAGE.finditer(markdown))
     if source_hash != expected_hash or page_count < 1 or [int(m[1]) for m in markers] != list(range(1, page_count + 1)):
@@ -1877,11 +2044,25 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         raise v.AnvisaError("VALIDAÇÃO: o prompt instalado diverge do V8 aprovado.")
     model = terra_budget.MODEL if budget is not None else (OPENAI_MODEL if provider == "openai" else MODEL)
     deadline = time.monotonic() + timeout if timeout else None
-    saved_analyses = resume or []
-    metrics = [item["metricas"] for item in saved_analyses]
+    saved_analyses = (resume or [])[:2]
+    saved_consolidation = resume[2] if resume and len(resume) == 3 else None
+    metrics = [item["metricas"] for item in (resume or [])]
     responses_received = len(metrics)
     replay_info = {f"retomada_{name}_analise": {"diagnostico": item["diagnostico"], "execucao": item["execucao"]}
                    for name, item in zip(("primeira", "segunda"), saved_analyses)}
+    if saved_consolidation:
+        replay_info["retomada_consolidacao"] = {key: saved_consolidation[key] for key in ("diagnostico", "execucao")}
+    replayed_reviews = set()
+
+    def history():
+        nonlocal responses_received
+        if saved_responses is not None:
+            for cache_key, receipt in saved_responses.review_history():
+                replayed_reviews.add(cache_key)
+                responses_received += 1
+                if receipt["metricas"]:
+                    metrics.append(receipt["metricas"])
+                yield receipt
 
     def request(messages, schema):
         nonlocal responses_received
@@ -1889,6 +2070,14 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         remaining = deadline - started if deadline is not None else None
         if remaining is not None and remaining <= 0:
             raise v.AnvisaError("IA: prazo total da análise atingido.")
+        cache_key = saved_responses.key(messages, schema) if saved_responses is not None else None
+        cached = saved_responses.get(cache_key) if cache_key is not None else None
+        if cached is not None:
+            if cache_key not in replayed_reviews:
+                responses_received += 1
+                if cached["metricas"]:
+                    metrics.append(cached["metricas"])
+            return cached["resultado"]
         try:
             result = _request(messages, key, remaining, provider=provider, schema=schema, budget=budget)
         except _RequestDiagnostic as exc:
@@ -1896,6 +2085,8 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
             phase = "analise_parcial"
             if "complementos" in properties:
                 phase = "consolidacao"
+            elif schema.get("title") == REVIEW_SCHEMA_TITLE:
+                phase = "revisao_pendente"
             elif "registros" not in properties:
                 phase = "sintese"
             details = {
@@ -1910,8 +2101,16 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
             error = v.AnvisaOutputLimit if isinstance(exc, v.AnvisaOutputLimit) else v.AnvisaError
             raise error(f"{exc} Diagnóstico: {reference}.") from None
         responses_received += 1
-        if measurement := getattr(result, "metrics", None):
+        measurement = getattr(result, "metrics", None)
+        if measurement:
             metrics.append(measurement)
+        if cache_key is not None:
+            review_scope = None
+            if schema.get("title") == REVIEW_SCHEMA_TITLE:
+                source = json.loads(messages[-1]["content"])
+                review_scope = {name: source[name] for name in ("parte", "paginas_alvo", "paginas_enviadas")}
+                review_scope["chamada"] = budget.state["chamadas"]
+            saved_responses.save(cache_key, dict(result), measurement, review_scope)
         if deadline is not None and time.monotonic() >= deadline:
             raise v.AnvisaError("IA: prazo total da análise atingido.")
         return result
@@ -1926,10 +2125,14 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
 
     base = [{"role": "system", "content": text} for text in (prompt.decode(), ANALYSIS_INSTRUCTIONS, INSTRUCTIONS)]
     ranges = _analysis_ranges(pages)
+    boundary_proofs = {} if budget is not None else None
     parts = [_part(pages, targets, base, request, diagnose,
-                   resume=saved_analyses[index] if index < len(saved_analyses) else None)
+                   resume=saved_analyses[index] if index < len(saved_analyses) else None,
+                   boundary_proofs=boundary_proofs)
              for index, targets in enumerate(ranges)]
-    parts, summary = _consolidate(parts, ranges, pages, base, request, diagnose)
+    parts, summary = _consolidate(parts, ranges, pages, base, request, diagnose, review=budget is not None,
+                                  saved_consolidation=saved_consolidation, history=history,
+                                  boundary_proofs=boundary_proofs)
     reviewed = [row for part in parts for row in part[0]]
     records = [record for part in parts for record in part[1]]
     page_ids = {number: [] for number in pages}
@@ -1948,7 +2151,7 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         "ultimo_bloco_fechado": page_count, "eventos_abertos": [], "proximo_bloco": None,
         "pendencias_integridade": [], "evidencias_literais_conferidas": sum(part[3] for part in parts),
         "processamento_incremental": {"modo": "luna_analise_e_sintese" if budget is None else "terra_analise_e_sintese",
-                                      "chamadas": len(parts) + 1, "lotes_reutilizados": len(replay_info),
+                                      "chamadas": responses_received, "lotes_reutilizados": len(saved_analyses),
                                       "metricas_chamadas": metrics, **replay_info,
                                       **({"orcamento_terra": budget.state} if budget is not None else {})},
     }

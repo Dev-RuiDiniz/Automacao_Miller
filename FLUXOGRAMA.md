@@ -25,8 +25,10 @@ esteja correta. Essa sequência descreve o v2 híbrido. O v1 também permite
 Anvisa V8 com Luna. Nesse modo, o renderizador analisa e valida cada faixa do
 Markdown paginado autorizado em sequência, envia as duas respostas validadas
 para a síntese e monta o PDF consolidado. A API direta da OpenAI é uma opção
-do ambiente local de desenvolvimento. A retomada incremental com checkpoints
-se aplica ao caminho legado Terra.
+do ambiente local de desenvolvimento. No ensaio Terra dessa API, uma
+consolidação incompleta guarda os blocos validados e revisa apenas os pendentes
+com chamadas adicionais dentro do orçamento. O guardado é revalidado na
+retomada. O PDF só é gerado após a cobertura integral.
 O código foi incorporado à `main` em 16/11/2026; isso não significa implantação.
 Os exports ficam inativos no Git. O v2 foi observado publicado na VPS em
 27/10/2026, com falhas de qualidade no teste sintético. O V8 local foi pausado
@@ -85,14 +87,17 @@ flowchart TD
     L -- Não --> X[Registrar erro técnico<br/>Não criar relatório parcial]
     L -- Sim --> M[Guardar Markdown e metadados]
     M --> OR{Workflow e provedor configurados}
-    OR -- Anvisa V8 Luna --> LPAR[Dividir Markdown em duas faixas por carga com sobreposição]
+    OR -- Anvisa V8 Luna ou ensaio Terra direto --> LPAR[Dividir Markdown em duas faixas por carga com sobreposição]
     LPAR --> LFIRST[Analisar e validar a primeira faixa]
     LFIRST -- Inválida --> X
     LFIRST -- Segunda faixa disponível --> LSECOND[Analisar e validar a segunda faixa]
     LFIRST -- Documento de uma página --> LSUM
     LSECOND -- Inválida --> X
     LSECOND -- Conferida --> LSUM[Consolidar respostas e fechar pendências na chamada final]
-    LSUM -- Inválida --> X
+    LSUM -- Falha ou pendência no Luna --> X
+    LSUM -- Revisão incompleta no Terra direto --> TREVIEW[Guardar blocos validados e revisar pendências com reserva de orçamento]
+    TREVIEW -- Cobertura integral validada e síntese montada --> V8
+    TREVIEW -- Sem saldo ou sem cobertura após as revisões --> X
     LSUM -- Validada --> V8
     OR -- Anvisa V8 Terra legado --> CPAI[Carregar e revalidar progresso privado da análise]
     CPAI -- Erro de integridade --> X

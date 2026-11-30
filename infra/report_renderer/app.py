@@ -757,7 +757,9 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
             writer = diagnostics.DiagnosticWriter(source_hash, context)
             if model == luna_v8.MODEL:
                 ledger_context = terra_budget.checkpoint_for(terra_submission) if use_terra else nullcontext()
-                with ledger_context as ledger:
+                response_context = (terra_budget.responses_for(terra_submission, source_hash, anvisa_v8.PROMPT_HASH)
+                                    if use_terra else nullcontext())
+                with ledger_context as ledger, response_context as saved:
                     budget = terra_budget.TerraBudget(ledger, terra_limit) if use_terra else None
                     resume = None
                     if use_terra and (reference := os.environ.get("ANVISA_TERRA_TEST_RESUME_DIAGNOSTIC", "").strip()):
@@ -765,12 +767,14 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
                             resume = diagnostics.load_analysis_replay(reference, source_hash, context,
                                                                       model=terra_budget.MODEL,
                                                                       prompt_sha256=anvisa_v8.PROMPT_HASH,
-                                                                      budget_state=budget.state)
+                                                                      budget_state=budget.state,
+                                                                      recover_consolidation=True)
                         except diagnostics.DiagnosticStorageError:
                             raise HTTPException(status_code=409, detail="RETOMADA: resposta da análise incompatível.") from None
                     records, coverage = luna_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                        provider=provider, diagnostic_sink=writer, budget=budget,
-                                                       resume=resume)
+                                                       resume=resume,
+                                                       saved_responses=terra_budget.SavedResponses(saved) if use_terra else None)
             else:
                 records, coverage = anvisa_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                      diagnostic_sink=writer, checkpoint_store=checkpoint)

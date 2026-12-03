@@ -8260,3 +8260,10 @@ confirmadas nas duas páginas de origem. Foram três chamadas reais. O PDF
 de duas páginas foi baixado via sessão autenticada com SHA-256 idêntico
 ao registrado. O teste concluiu sem ressalvas. A saída com ressalvas
 foi verificada no ensaio de 279 páginas com respostas reaproveitadas.
+
+## 2026-12-03 — Preserva o lote ao encontrar ficha exclusiva do contexto
+
+Uma ficha sem vínculo com o inventário do lote e inteiramente ancorada
+nas páginas de contexto fica reservada para conferência no lote responsável.
+Se o lote responsável não confirmar o mesmo ID, a cobertura registra uma
+ressalva. As fichas iniciadas nos alvos continuam sujeitas à validação integral.

@@ -2651,3 +2651,28 @@ def test_luna_adia_ficha_exclusiva_do_contexto_sem_duplicar_na_fronteira():
     owner = {"registros": [context], "reconciliacao_anexos": []}
     assert luna._defer_context_records(owner, [101, 102], {99, 100, 101, 102}, {}) == []
     assert response["registros"] + owner["registros"] == [crossing, context]
+
+def test_luna_continua_outra_faixa_e_entrega_pdf_com_ressalvas(monkeypatch):
+    calls = []
+    monkeypatch.setenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS", "true")
+
+    def request(messages, *args, **kwargs):
+        targets = json.loads(messages[-1]["content"])["paginas_alvo"]
+        calls.append(targets)
+        if targets == [1, 2]:
+            invalid = full_record(2)
+            invalid["ato"]["evidencias"][0]["trecho_literal"] = "Trecho inexistente."
+            return response(targets, [full_record(1), invalid])
+        return response(targets, [full_record(3)])
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
+                                       headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 200, result.text
+    data = result.json()
+    assert calls == [[1, 2], [3, 4]]
+    assert data["com_ressalvas"]
+    assert data["report_context"]["pdf"]["fichas_no_pdf"] == 2
+    assert "Ficha ANV8-P2-A" not in data["report_markdown"]
+    assert "Fonte p. 2 —" in data["report_markdown"]
+    assert len(PdfReader(io.BytesIO(base64.b64decode(data["report_pdf_base64"]))).pages) <= 25

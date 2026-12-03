@@ -1703,12 +1703,46 @@ def _defer_context_records(result, targets, sent, references):
     return deferred
 
 
+def _unclosed_part(targets, reason, records=(), checked=0):
+    rows = [{"pagina": page, "estado": "pendente", "observacao": reason} for page in targets]
+    return rows, list(records), [], checked
+
+
+def _recover_verified_records(result, targets, sent, pages, references):
+    raw = result.get("registros")
+    if not isinstance(raw, list):
+        return [], 0
+    ids = Counter(_canonical_event_id(record["id"]) for record in raw
+                  if isinstance(record, dict) and isinstance(record.get("id"), str))
+    recovered, total = [], 0
+    for record in raw:
+        if not isinstance(record, dict) or not isinstance(record.get("id"), str):
+            continue
+        if ids[_canonical_event_id(record["id"])] != 1:
+            continue
+        try:
+            candidate = _restore_literal_evidence({"registros": [record]}, pages, sent)
+            _resolve_evidence_references(candidate, pages, references, sent)
+            _normalize_event_ids(candidate, set(targets))
+            _, count = v._validate_records(candidate["registros"], targets, sent, pages)
+        except (v.StructureValidationError, v.EvidenceValidationError):
+            continue
+        recovered.extend(candidate["registros"])
+        total += count
+    return recovered, total
+
+
 def _part(pages, targets, base, request, diagnose, *, resume=None, boundary_proofs=None,
-          deferred_records=None):
+          deferred_records=None, allow_qualified=False):
     window = _window(targets, len(pages))
     data, references = _input(pages, targets, window)
     if resume is None:
-        result = request([*base, {"role": "user", "content": v._json(data).decode()}], output_schema())
+        try:
+            result = request([*base, {"role": "user", "content": v._json(data).decode()}], output_schema())
+        except v.AnvisaOutputLimit:
+            if not allow_qualified:
+                raise
+            return _unclosed_part(targets, "Resposta da faixa excedeu o limite de saída e precisa de revisão.")
     else:
         proof = {name: data[name] for name in ("paginas_alvo", "paginas_enviadas", "markdown_documental")}
         if resume["bloco"] != proof:
@@ -1767,6 +1801,12 @@ def _part(pages, targets, base, request, diagnose, *, resume=None, boundary_proo
             "resposta_rejeitada": result,
             **review_notices,
         })
+        if allow_qualified:
+            recovered, checked = _recover_verified_records(result, targets, sent, pages, references)
+            return _unclosed_part(targets,
+                                  "A faixa tem fichas conferidas individualmente; a cobertura e o inventário "
+                                  f"continuam em revisão. Diagnóstico: {reference}.",
+                                  recovered, checked)
         raise v.AnvisaError(f"VALIDAÇÃO: parte {targets[0]}–{targets[-1]} rejeitada. Diagnóstico: {reference}.") from None
 
 
@@ -2320,7 +2360,8 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
     deferred_records = []
     parts = [_part(pages, targets, base, request, diagnose,
                    resume=saved_analyses[index] if index < len(saved_analyses) else None,
-                   boundary_proofs=boundary_proofs, deferred_records=deferred_records)
+                   boundary_proofs=boundary_proofs, deferred_records=deferred_records,
+                   allow_qualified=allow_qualified)
              for index, targets in enumerate(ranges)]
     parts, summary = _consolidate(parts, ranges, pages, base, request, diagnose, review=budget is not None,
                                   saved_consolidation=saved_consolidation, history=history,

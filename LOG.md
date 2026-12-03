@@ -8267,3 +8267,11 @@ Uma ficha sem vínculo com o inventário do lote e inteiramente ancorada
 nas páginas de contexto fica reservada para conferência no lote responsável.
 Se o lote responsável não confirmar o mesmo ID, a cobertura registra uma
 ressalva. As fichas iniciadas nos alvos continuam sujeitas à validação integral.
+
+## 2026-12-03 — Continua faixas com recuperação de fichas validadas
+
+Com conclusão com ressalvas habilitada, uma faixa rejeitada é marcada
+como pendente. O renderizador tenta preservar as fichas verificadas
+individualmente e continua as demais faixas. Respostas truncadas por
+limite de saída também permanecem em revisão. A conclusão exige uma
+ficha pertinente validada, e o PDF declara as lacunas de cobertura.

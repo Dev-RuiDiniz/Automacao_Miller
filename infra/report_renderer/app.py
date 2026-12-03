@@ -774,7 +774,8 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
                     records, coverage = luna_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                        provider=provider, diagnostic_sink=writer, budget=budget,
                                                        resume=resume,
-                                                       saved_responses=terra_budget.SavedResponses(saved) if use_terra else None)
+                                                       saved_responses=terra_budget.SavedResponses(saved) if use_terra else None,
+                                                       allow_qualified=(not use_terra and os.getenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS") == "true"))
             else:
                 records, coverage = anvisa_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                      diagnostic_sink=writer, checkpoint_store=checkpoint)
@@ -802,6 +803,7 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
     return {
         "prompt_version": anvisa_v8.PROMPT_VERSION,
         "report_markdown": report_markdown,
+        "com_ressalvas": bool(coverage.get("ressalvas_de_cobertura")),
         "report_pdf_base64": base64.b64encode(pdf).decode("ascii"),
         "report_pdf_sha256": hashlib.sha256(pdf).hexdigest(),
         "bundle_base64": base64.b64encode(bundle).decode("ascii"),

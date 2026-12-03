@@ -20,6 +20,7 @@ const stageNames = {
   relatorio_markdown_persistido: 'Relatório Markdown salvo',
   preparando_pdf: 'Preparando e salvando PDF do relatório',
   relatorio_pronto: 'Relatório pronto para download',
+  relatorio_com_ressalvas: 'Relatório com ressalvas pronto para download',
   relatorio_indisponivel: 'PDF do relatório indisponível',
 };
 const stageLabel = value => stageNames[value] || value || 'Etapa não informada';
@@ -40,14 +41,14 @@ function renderMeta() {
   el('#title').textContent = s.submission_id;
   el('#subtitle').textContent = s.filename;
   el('#meta').innerHTML = [
-    ['Status', `<span class="status ${escapeHtml(s.status)}">${escapeHtml(statusLabel(s.status))}</span>`],
+    ['Status', `<span class="status ${escapeHtml(s.status)}">${escapeHtml((s.concluido_com_ressalvas ? 'Concluído com ressalvas' : statusLabel(s.status)))}</span>`],
     ['Etapa atual', escapeHtml(stageLabel(s.current_stage))],
     ['Tamanho', formatBytes(s.size_bytes)], ['Hash SHA-256', escapeHtml(s.sha256)],
     ['Criado em', formatDate(s.created_at)], ['Atualizado em', formatDate(s.updated_at)],
     ['Mensagem', escapeHtml(s.message || 'Sem mensagem')],
   ].map(([a, b]) => `<div><dl><dt>${a}</dt><dd>${b}</dd></dl></div>`).join('');
   const attempt = latestAttempt();
-  el('#progress').innerHTML = `<strong>${escapeHtml(statusLabel(s.status))}</strong>
+  el('#progress').innerHTML = `<strong>${escapeHtml((s.concluido_com_ressalvas ? 'Concluído com ressalvas' : statusLabel(s.status)))}</strong>
     <p>${s.status === 'erro' ? 'Interrompido em' : 'Etapa atual'}:
     ${escapeHtml(stageLabel(s.current_stage))}</p>
     ${attempt ? `<span class="muted small">Tentativa ${Number(attempt.attempt_number)}</span>` : ''}`;

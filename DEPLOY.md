@@ -145,12 +145,23 @@ somente o renderizador. Ao terminar, deve aparecer `Chave validada e aplicada ao
 
 Após implantar a versão para download direto, publique os workflows
 atualizados `automacao-reg-error-handler` e `automacao-regulatoria-internal`
-e confirme o estado no n8n. O modelo definido no código
-é `openai/gpt-6.1-terra`. Com autorização operacional, use um PDF sintético
-para confirmar a geração do Markdown e do PDF, conferir as evidências e
-observar o status `concluido` e o botão de download. Para documento real, registre a
-autorização para o documento e o destino e confira se os termos do provedor
-permitem os dados. Consulte [PRD.md](PRD.md) e [workflows/README.md](workflows/README.md).
+e confirme o estado no n8n. A configuração desta versão seleciona o GPT‑6 Luna
+com a API direta da OpenAI. Antes de atualizar a VPS, provisione
+`OPENAI_API_KEY` no ambiente protegido do renderizador e confira os valores
+efetivos de `ANVISA_V8_MODEL=openai/gpt-6-luna`,
+`ANVISA_V8_PROVIDER=openai`, `ANVISA_REPORT_PROVIDER=openrouter` e
+`ANVISA_LUNA_CONCLUIR_COM_RESSALVAS=true`. O valor `openrouter` no n8n
+identifica a rota V8; o renderizador seleciona o provedor da API.
+
+Com autorização operacional, use um PDF sintético para conferir fichas,
+citações, status, PDF de até 25 páginas e download autenticado. Se houver
+lacunas de cobertura, confira se o portal e o relatório declaram
+**Concluído com ressalvas**. Preserve os checkpoints Terra e não solicite
+retomada pelo Luna de um protocolo com checkpoint Terra. Se for preciso
+reverter, restaure em conjunto a configuração e a imagem anteriores do
+renderizador, a versão anterior do workflow e a seleção de provedor do n8n.
+Para documento real, registre a autorização para o documento e o destino e
+confira se os termos do provedor permitem os dados.
 
 ## Configurar o proprietário do n8n
 

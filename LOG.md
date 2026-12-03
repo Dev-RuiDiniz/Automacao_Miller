@@ -8220,3 +8220,43 @@ Passaram 704 testes Python no contêiner, 32 contratos no host e as duas
 suítes de interface. Os 15 casos que exigem Node.js foram executados no
 host. A validação do Compose confirmou Terra via OpenRouter e Luna na
 API direta local.
+
+
+## Limite de 25 páginas no relatório Anvisa V8
+
+O teto do PDF passou de 20 para 25 páginas no código local. A validação passa a usar o novo limite. A mudança é de paginação do PDF e não muda o orçamento de resposta do modelo.
+
+## 2026-12-03 — Limita as faixas do Luna a 50 páginas-alvo
+
+A análise local usa faixas contíguas e preserva a sobreposição de contexto. O ensaio de 279 páginas preserva as faixas já analisadas e revisa apenas pendências.
+
+## 2026-12-03 — Valida conclusão com ressalvas em ensaio local
+
+O ensaio usa respostas salvas e preserva as fichas validadas. O PDF registra a cobertura incompleta e a lista de páginas em revisão.
+
+## 2026-12-03 — Prioriza atos pertinentes e ressalvas no Luna
+
+A orientação complementar do V8 distingue fatos essenciais, exclusões comprovadas e ressalvas secundárias na análise, na revisão e na síntese do Luna.
+
+## 2026-12-03 — Integra conclusão com ressalvas ao fluxo local
+
+O Compose local do Luna habilita a geração com ressalvas. O workflow
+preserva o indicador do renderizador e registra a etapa após persistir o PDF.
+
+No ensaio ponta a ponta com 279 páginas, o n8n local reconverteu a fonte e
+reaproveitou a resposta validada do Luna após conferir o conteúdo paginado.
+O portal registrou conclusão com ressalvas, entregou um PDF de 6 páginas
+com 58 fichas e sinalizou 29 páginas de origem em revisão. Conferidas 796
+citações literais nas fichas e a identidade SHA-256 no download autenticado.
+O n8n registrou uma exceção na rotina de estatísticas. O processamento e o
+download foram concluídos. Nenhum arquivo do cliente foi incluído no Git.
+
+## 2026-12-03 — Prepara Luna para publicação
+
+O Compose seleciona por padrão o GPT-6 Luna via API direta da OpenAI e
+habilita conclusão com ressalvas no fluxo V8. Em stack n8n local isolada,
+um PDF sintético de duas páginas gerou uma ficha e 11 citações literais
+confirmadas nas duas páginas de origem. Foram três chamadas reais. O PDF
+de duas páginas foi baixado via sessão autenticada com SHA-256 idêntico
+ao registrado. O teste concluiu sem ressalvas. A saída com ressalvas
+foi verificada no ensaio de 279 páginas com respostas reaproveitadas.

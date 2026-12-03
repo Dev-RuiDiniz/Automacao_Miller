@@ -8,6 +8,7 @@ services:
     environment:
       ANVISA_V8_PROVIDER: openai
       ANVISA_V8_MODEL: openai/gpt-6-luna
+      ANVISA_LUNA_CONCLUIR_COM_RESSALVAS: "true"
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENROUTER_API_KEY: ""
       ANVISA_TERRA_TEST_SUBMISSION: ${ANVISA_TERRA_TEST_SUBMISSION:-}

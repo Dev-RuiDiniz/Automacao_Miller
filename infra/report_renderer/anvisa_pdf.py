@@ -17,7 +17,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate
 from .anvisa_v8 import AnvisaError, _walk
 
 TITLE = "Relatório Anvisa - Medicamentos, Estudos Clínicos e Suplementos Alimentares"
-MAX_REPORT_PAGES = 20
+MAX_REPORT_PAGES = 25
 CATEGORIES = (
     "medicamentos", "estudos/ensaios clínicos", "suplementos alimentares",
     "normas e retificações pertinentes", "AFE/AE e atividades farmacêuticas",
@@ -75,6 +75,14 @@ def _synthesis_sections(coverage):
             yield "body", f"{item['texto']} (Fichas: {references})", ""
 
 
+def _review_caveats(coverage):
+    pending = coverage.get("ressalvas_de_cobertura", [])
+    if pending:
+        yield "body", "Concluído com ressalvas. O relatório reúne as fichas verificadas. A cobertura documental está incompleta.", ""
+        for page in pending:
+            yield "body", f"Fonte p. {page['pagina']} — {page['motivo']}", ""
+
+
 def _sections(records: list[dict], coverage: dict, filename: str, warnings: list[str]):
     groups = defaultdict(list)
     for record in records:
@@ -85,8 +93,9 @@ def _sections(records: list[dict], coverage: dict, filename: str, warnings: list
     yield "title", TITLE, ""
     yield "body", f"Fonte: {filename} | {len(coverage['paginas'])} páginas do Markdown. A numeração do relatório é distinta da fonte.", ""
     yield "heading", "Resumo executivo", ""
+    yield from _review_caveats(coverage)
     counts = coverage["totais_por_destino"]
-    yield "body", (f"Páginas analisadas segundo o modelo: {len(coverage['paginas'])}. "
+    yield "body", (f"Páginas do documento: {len(coverage['paginas'])}. "
         f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
         f"Excluídos: {counts.get('excluido', 0)}. Representações duplicadas: {counts.get('representacao_duplicada', 0)}."), ""
     yield "body", f"Evidências literais conferidas mecanicamente: {coverage['evidencias_literais_conferidas']}. A análise automatizada é apoio documental e não constitui parecer ou aceite humano.", ""
@@ -134,6 +143,7 @@ def _compact_sections(records, coverage, filename, warnings, limit):
     yield "body", f"Fonte: {_brief(filename, 120)} | {len(coverage['paginas'])} páginas do Markdown.", ""
     selected = records[:limit]
     yield "heading", "Resumo executivo", ""
+    yield from _review_caveats(coverage)
     counts = coverage["totais_por_destino"]
     yield "body", (f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
                    f"Excluídos: {counts.get('excluido', 0)}. "

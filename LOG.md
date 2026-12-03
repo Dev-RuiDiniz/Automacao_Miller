@@ -8250,3 +8250,13 @@ com 58 fichas e sinalizou 29 páginas de origem em revisão. Conferidas 796
 citações literais nas fichas e a identidade SHA-256 no download autenticado.
 O n8n registrou uma exceção na rotina de estatísticas. O processamento e o
 download foram concluídos. Nenhum arquivo do cliente foi incluído no Git.
+
+## 2026-12-03 — Prepara Luna para publicação
+
+O Compose seleciona por padrão o GPT-6 Luna via API direta da OpenAI e
+habilita conclusão com ressalvas no fluxo V8. Em stack n8n local isolada,
+um PDF sintético de duas páginas gerou uma ficha e 11 citações literais
+confirmadas nas duas páginas de origem. Foram três chamadas reais. O PDF
+de duas páginas foi baixado via sessão autenticada com SHA-256 idêntico
+ao registrado. O teste concluiu sem ressalvas. A saída com ressalvas
+foi verificada no ensaio de 279 páginas com respostas reaproveitadas.

@@ -19,22 +19,22 @@ client = TestClient(app)
 
 
 def test_relatorio_anvisa_limita_pdf_e_preserva_markdown_integral():
-    records = [full_record(n) for n in range(1, 421)]
+    records = [full_record(n) for n in range(1, 601)]
     coverage = {
-        "paginas": [{"pagina": n} for n in range(1, 421)],
-        "totais_por_destino": {"incluido": 420},
-        "evidencias_literais_conferidas": 420,
+        "paginas": [{"pagina": n} for n in range(1, 601)],
+        "totais_por_destino": {"incluido": 600},
+        "evidencias_literais_conferidas": 600,
     }
 
     markdown, pdf, checks = anvisa_pdf.render(records, coverage, "sintetico.pdf", [])
 
     reader = PdfReader(BytesIO(pdf), strict=True)
-    assert len(reader.pages) == checks["paginas_relatorio"] <= 20
+    assert len(reader.pages) == checks["paginas_relatorio"] <= 25
     assert checks["modo"] == "resumido"
-    assert 0 < checks["fichas_no_pdf"] < checks["fichas_totais"] == 420
+    assert 0 < checks["fichas_no_pdf"] < checks["fichas_totais"] == 600
     rendered = " ".join(page.extract_text() for page in reader.pages)
     assert checks["entradas_indice"] == 0
-    assert "de 420 fichas incluídas ou pendentes" in rendered
+    assert "de 600 fichas incluídas ou pendentes" in rendered
     assert "Resultados técnicos" in rendered and "Índice de assuntos" not in rendered
     assert all(f"### Ficha {record['id']} -" in markdown for record in records)
 

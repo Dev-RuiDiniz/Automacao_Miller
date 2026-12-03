@@ -550,7 +550,7 @@ O sistema deve gerar automaticamente um relatório padronizado com base nos dado
 
 ### RF-10 — Geração de PDF
 
-O PDF final do Anvisa V8 tem no máximo **20 páginas**. Quando o conteúdo
+O PDF final do Anvisa V8 tem no máximo **25 páginas**. Quando o conteúdo
 detalhado exceder esse teto, o renderizador gera um relatório técnico resumido
 com decisões, atos, processos disponíveis, páginas de origem e indicação de quantas
 fichas foram exibidas. O PDF apresenta os resultados diretamente, sem índice
@@ -1025,7 +1025,7 @@ O MVP poderá ser considerado entregue quando:
 5. o Markdown for persistido e associado ao PDF de origem;
 6. a análise usar somente o Markdown paginado persistido como fonte documental;
 7. o provedor configurado processar o conteúdo. No Anvisa V8 com Luna, analisar
-   sequencialmente as duas faixas do Markdown autorizado, validar cada resposta
+   sequencialmente as faixas de até 50 páginas-alvo do Markdown autorizado, validar cada resposta
    e gerar a síntese final com os resultados validados. Uma futura opção NVIDIA
    exige licença de produção e permissão para o tipo de dado;
 8. todas as páginas forem analisadas e os achados temporários forem consolidados;
@@ -1137,15 +1137,12 @@ reconciliação, classificação de erros e download autenticado somente após
 
 ## Análise e síntese Anvisa V8 com Luna
 
-O renderizador divide o Markdown paginado persistido em duas faixas contíguas,
-com até duas páginas de sobreposição por lado. Quando encontra identificadores
-de processo, usa o tamanho do texto e a quantidade de identificadores distintos
-por página para equilibrar a carga. Um novo ponto de corte pode reduzir a
-diferença no número de identificadores sem aumentar muito a maior entrada.
-A página de início da unidade
-determina a parte responsável pela ficha. O renderizador aguarda e valida a
-resposta da primeira análise antes de enviar a segunda faixa. Para um documento
-de uma página, há apenas uma faixa de análise. O índice de ocorrências literais
+O renderizador divide o Markdown paginado persistido em faixas contíguas de
+até 50 páginas-alvo, com até duas páginas de contexto por lado. Em documentos
+de até 100 páginas, mantém o balanceamento entre duas faixas quando cabe no
+teto. A página de início da unidade determina a faixa responsável pela ficha.
+O renderizador valida cada resposta antes de enviar a próxima faixa. Para um
+documento de uma página, há uma única faixa de análise. O índice de ocorrências literais
 agrupa os identificadores por página e linha, preservando inclusive repetições.
 Ele orienta a leitura sem decidir pertinência ou situação regulatória.
 
@@ -1362,3 +1359,8 @@ aplica-se ao workflow híbrido v2; não substitui o contrato
 Anvisa V8. O registro de 27/10/2026 no LOG.md confirma a publicação do v2 na
 VPS e a reprovação de qualidade do ensaio sintético. Isso não homologa o V8
 local nem comprova o estado atual da VPS.
+
+## Conclusão com ressalvas em ensaio local
+
+Quando a revisão permanecer incompleta, o ensaio local pode publicar as fichas aprovadas com status **Concluído com ressalvas**. O relatório registra página e motivo das lacunas e mantém o limite de 25 páginas. A validação das fichas e das citações continua obrigatória.
+No Luna, priorize atos com vínculo comprovado à Anvisa e ao recorte do cliente. Registre incertezas secundárias como ressalvas com página e motivo. Mantenha a revisão aberta quando faltar prova de um fato essencial ou da pertinência.

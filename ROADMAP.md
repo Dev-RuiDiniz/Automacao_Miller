@@ -210,7 +210,7 @@ nem tentativa ativa na checagem. Uma validação com outro modelo da API
 direta requer autorização para o documento.
 
 **26/11/2026 — Limite do PDF Anvisa V8.** O renderizador gera uma versão
-resumida quando o conteúdo excede 20 páginas. As fichas integrais permanecem
+resumida quando o conteúdo excede 25 páginas. As fichas integrais permanecem
 no Markdown e no pacote de verificação. Implantação pendente.
 
 **26/11/2026 — Luna como único modelo da stack Anvisa V8.** Modo em até duas chamadas

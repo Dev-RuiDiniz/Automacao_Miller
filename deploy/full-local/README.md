@@ -364,3 +364,11 @@ a implementação anterior sem prazo global por hashes exatos e preserva seus
 lotes, fichas e contexto. Atualize apenas o renderizador, com backup e análise
 parada, e migre antes de liberar outra retomada. Não há variável ou mudança
 adicional no workflow: retries e janelas são tratados no renderizador.
+
+### Conclusão com ressalvas no Luna local
+
+O complemento `openai.compose.yml` permite gerar o relatório com as fichas
+validadas e com a indicação de página e motivo das lacunas de cobertura. O
+workflow registra a etapa **Concluído com ressalvas** após salvar o PDF, e
+o portal mantém o download autenticado. Reimporte e publique o export
+interno atualizado na stack local para ativar essa etapa.

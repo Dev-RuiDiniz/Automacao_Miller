@@ -597,6 +597,7 @@ def public_submission(item: Submission) -> dict[str, Any]:
         "submission_id": item.submission_id,
         "status": item.status,
         "current_stage": item.current_stage,
+        "concluido_com_ressalvas": item.status == "concluido" and item.current_stage == "relatorio_com_ressalvas",
         "filename": item.filename,
         "sha256": item.sha256,
         "size_bytes": item.size_bytes,
@@ -1030,6 +1031,10 @@ def update_submission_status(submission_id: str, payload: dict[str, Any]) -> dic
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="Chave de relatório inválida.") from exc
         changes["report_storage_key"] = str(report_key).replace("\\", "/")
+    if "com_ressalvas" in payload:
+        if status != "concluido" or type(payload["com_ressalvas"]) is not bool:
+            raise HTTPException(status_code=422, detail="Ressalvas exigem conclusão e um indicador booleano.")
+        changes["current_stage"] = "relatorio_com_ressalvas" if payload["com_ressalvas"] else "relatorio_pronto"
     if status == "concluido":
         item = store.get(submission_id)
         if item is None:

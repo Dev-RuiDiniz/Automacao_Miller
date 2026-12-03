@@ -396,10 +396,11 @@ def test_luna_informa_limites_textuais_das_paginas_enviadas_preservando_rotulos(
     data, references = luna._input(pages, [2, 3], [1, 2, 3, 4])
     assert data["limites_linhas_por_pagina"] == {"1": [3, 5], "2": [2, 2], "4": [2, 5]}
     assert data["paginas_contexto"] == [1, 4]
-    assert "[P1-L3] Início na linha três\n\n[P1-L5] Fim na linha cinco" in data["markdown_documental"]
-    assert "[P4-L2] Contexto textual\n\n\n[P4-L5] [1] Número literal no Markdown" in data["markdown_documental"]
+    assert "[P1-L3] Início na linha três\n[P1-L5] Fim na linha cinco" in data["markdown_documental"]
+    assert "[P4-L2] Contexto textual\n[P4-L5] [1] Número literal no Markdown" in data["markdown_documental"]
     assert re.sub(r"(?m)^\[P[0-9]+-L[0-9]+\] ", "", data["markdown_documental"]) == "".join(
-        f"## Página {page}{pages[page]}" for page in [1, 2, 3, 4]
+        f"## Página {page}\n" + "".join(f"{line}\n" for line in pages[page].splitlines() if line.strip())
+        for page in [1, 2, 3, 4]
     )
     assert references["P1-L3"] == (1, 3, "Início na linha três")
     assert references["P1-L4"] == (1, 4, "")
@@ -2488,6 +2489,8 @@ def test_luna_fecha_54_paginas_pendentes_na_terceira_chamada(monkeypatch, diagno
     calls = []
     first = list(range(1, 100))
     second = list(range(100, 199))
+    # Simula faixas salvas no formato anterior ao limite de 50 páginas.
+    monkeypatch.setattr(luna, "_luna_analysis_ranges", lambda pages: [first, second])
     pending = list(range(114, 168))
     summary = "As duas faixas foram consolidadas após conferência da fonte."
 
@@ -2609,3 +2612,31 @@ def test_esquema_luna_exige_ficha_completa_e_ids_do_inventario():
     unit = props["reconciliacao_anexos"]["items"]["properties"]["unidades_fonte"]["items"]
     assert unit["required"] == ["ids_eventos"]
     assert props["paginas"]["items"]["properties"]["observacao"]["maxLength"] == 96
+
+def test_consolidacao_luna_em_tres_faixas_preserva_fichas_no_servidor():
+    records = [full_record(page) for page in (1, 2, 3)]
+    parts = [([{"pagina": page, "estado": "analisada"}], [record], [], 0)
+             for page, record in enumerate(records, 1)]
+
+    def request(messages, schema):
+        data = json.loads(messages[-1]["content"])
+        for page, (part, record) in enumerate(zip(data["partes"], records), 1):
+            assert part["paginas"] == [page]
+            assert set(part["registros"][0]) == {"id", "destino", "categoria", "ato", "decisao", "objeto"}
+            assert part["registros"][0]["id"] == record["id"]
+        assert "inventário pertinente" in messages[-2]["content"]
+        return {"sintese": [{"texto": "Síntese.", "ids_eventos": [records[0]["id"]]}]}
+
+    result, summary = luna._consolidate(parts, [[1], [2], [3]], {}, [], request, None)
+    assert result is parts
+    assert summary == [{"texto": "Síntese.", "ids_eventos": [records[0]["id"]]}]
+
+
+@pytest.mark.parametrize("total", [1, 50, 51, 100, 101, 279])
+def test_luna_limita_faixas_a_cinquenta_paginas_alvo(total):
+    pages = {page: f"Página {page}" for page in range(1, total + 1)}
+    ranges = luna._luna_analysis_ranges(pages)
+    assert all(1 <= len(targets) <= 50 for targets in ranges)
+    assert [page for targets in ranges for page in targets] == list(pages)
+    if total == 279:
+        assert [len(targets) for targets in ranges] == [50, 50, 50, 50, 50, 29]

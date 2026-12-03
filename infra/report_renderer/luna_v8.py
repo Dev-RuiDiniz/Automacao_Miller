@@ -1669,7 +1669,42 @@ def _context_only_inventory_block(block, context_pages):
                     for unit in units))
 
 
-def _part(pages, targets, base, request, diagnose, *, resume=None, boundary_proofs=None):
+def _defer_context_records(result, targets, sent, references):
+    records, inventory = result.get("registros"), result.get("reconciliacao_anexos")
+    if not isinstance(records, list) or not isinstance(inventory, list):
+        return []
+    context_pages = sent.difference(targets)
+    linked = {identifier for _, node in v._walk_paths(inventory)
+              if isinstance(node.get("ids_eventos"), list)
+              for identifier in node["ids_eventos"] if isinstance(identifier, str)}
+    retained, deferred = [], []
+    for record in records:
+        identifier = record.get("id") if isinstance(record, dict) else None
+        page = _draft_id_page(identifier)
+        origins = record.get("paginas_origem") if isinstance(record, dict) else None
+        if (page not in context_pages or identifier in linked or not isinstance(origins, list)
+                or page not in origins or any(type(n) is not int or n not in context_pages for n in origins)):
+            retained.append(record)
+            continue
+        # Uma ficha de fronteira que cita uma página-alvo ainda deve ser validada normalmente.
+        documentary_pages = {node.get("pagina") for _, node in v._walk_paths(record)
+                             if type(node.get("pagina")) is int and "trecho_literal" in node}
+        for _, node in v._walk_paths(record):
+            locator = node.get("trecho_ref")
+            if isinstance(locator, dict):
+                for label in (locator.get("inicio"), locator.get("fim")):
+                    if isinstance(label, str) and label in references:
+                        documentary_pages.add(references[label][0])
+        if documentary_pages.intersection(targets):
+            retained.append(record)
+        else:
+            deferred.append({"id": identifier, "pagina": page})
+    result["registros"] = retained
+    return deferred
+
+
+def _part(pages, targets, base, request, diagnose, *, resume=None, boundary_proofs=None,
+          deferred_records=None):
     window = _window(targets, len(pages))
     data, references = _input(pages, targets, window)
     if resume is None:
@@ -1703,11 +1738,24 @@ def _part(pages, targets, base, request, diagnose, *, resume=None, boundary_proo
             ]
             _trim_blank_inventory_limits(result["reconciliacao_anexos"], references,
                                          _pending_pages(result.get("paginas", [])))
+        deferred = _defer_context_records(result, targets, sent, references)
+        if deferred:
+            review_notices["fichas_encaminhadas_ao_lote_responsavel"] = deferred
         result, notices = _quarantine_pending_references(result, targets, sent, references)
         if notices:
             review_notices["rascunhos_rejeitados"] = notices
+        if deferred:
+            pending_pages = _pending_pages(result.get("paginas", []))
+            for record in result["registros"]:
+                if (isinstance(record, dict) and record.get("destino") in {"incluido", "pendente"}
+                        and "conferencia_integridade" not in record
+                        and _draft_id_page(record.get("id")) in pending_pages):
+                    record["conferencia_integridade"] = {"estado": "pendente",
+                                                         "pendencias": ["Conferência de integridade não informada."]}
         checked = _validate_part(result, targets, sent, pages, references, allow_pending=True,
                                  review_notices=review_notices, boundary_proofs=boundary_proofs)
+        if deferred_records is not None:
+            deferred_records.extend(deferred)
         if review_notices:
             diagnose(review_notices)
         return checked
@@ -2269,9 +2317,10 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
             for text in (prompt.decode(), ANALYSIS_INSTRUCTIONS, *analysis_policy, INSTRUCTIONS)]
     ranges = _analysis_ranges(pages) if budget is not None else _luna_analysis_ranges(pages)
     boundary_proofs = {} if budget is not None else None
+    deferred_records = []
     parts = [_part(pages, targets, base, request, diagnose,
                    resume=saved_analyses[index] if index < len(saved_analyses) else None,
-                   boundary_proofs=boundary_proofs)
+                   boundary_proofs=boundary_proofs, deferred_records=deferred_records)
              for index, targets in enumerate(ranges)]
     parts, summary = _consolidate(parts, ranges, pages, base, request, diagnose, review=budget is not None,
                                   saved_consolidation=saved_consolidation, history=history,
@@ -2280,6 +2329,12 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
     caveats = [{"pagina": row["pagina"], "motivo": row.get("observacao") or "Revisão documental pendente."}
                for row in reviewed if row["estado"] == "pendente"]
     records = [record for part in parts for record in part[1]]
+    confirmed = {(_record_page(record), _canonical_event_id(record["id"])) for record in records}
+    deferred_pages = {entry["pagina"] for entry in deferred_records
+                      if (entry["pagina"], _canonical_event_id(entry["id"])) not in confirmed}
+    caveats.extend({"pagina": page, "motivo": "Ficha recebida como contexto e não confirmada pelo lote responsável."}
+                   for page in sorted(deferred_pages - {row["pagina"] for row in caveats}))
+    caveats.sort(key=lambda row: row["pagina"])
     page_ids = {number: [] for number in pages}
     for record in records:
         for number in record["paginas_origem"]:

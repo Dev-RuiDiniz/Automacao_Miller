@@ -2640,3 +2640,14 @@ def test_luna_limita_faixas_a_cinquenta_paginas_alvo(total):
     assert [page for targets in ranges for page in targets] == list(pages)
     if total == 279:
         assert [len(targets) for targets in ranges] == [50, 50, 50, 50, 50, 29]
+
+def test_luna_adia_ficha_exclusiva_do_contexto_sem_duplicar_na_fronteira():
+    context = {"id": "ANV8-P101-bio1", "paginas_origem": [101]}
+    crossing = {"id": "ANV8-P100-outro", "paginas_origem": [100, 101]}
+    response = {"registros": [context, crossing], "reconciliacao_anexos": []}
+    assert luna._defer_context_records(response, [99, 100], {99, 100, 101, 102}, {}) == [
+        {"id": "ANV8-P101-bio1", "pagina": 101},
+    ]
+    owner = {"registros": [context], "reconciliacao_anexos": []}
+    assert luna._defer_context_records(owner, [101, 102], {99, 100, 101, 102}, {}) == []
+    assert response["registros"] + owner["registros"] == [crossing, context]

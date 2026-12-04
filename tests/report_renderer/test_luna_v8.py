@@ -2676,3 +2676,142 @@ def test_luna_continua_outra_faixa_e_entrega_pdf_com_ressalvas(monkeypatch):
     assert "Ficha ANV8-P2-A" not in data["report_markdown"]
     assert "Fonte p. 2 —" in data["report_markdown"]
     assert len(PdfReader(io.BytesIO(base64.b64decode(data["report_pdf_base64"]))).pages) <= 25
+
+
+def test_luna_reduz_lotes_densos_sem_perder_paginas():
+    pages = {page: ("| dado | valor |\n" * 350 if 95 <= page <= 105 else "Texto.")
+             for page in range(1, 145)}
+    ranges = luna._luna_analysis_ranges(pages)
+    assert [page for targets in ranges for page in targets] == list(pages)
+    assert len(ranges) > 3
+    assert max(map(len, ranges)) <= 50
+
+
+def test_luna_isola_citacao_sem_prova_e_aceita_intervalo_literal_de_fronteira():
+    pages = {99: "Cabeçalho do ato.\n", 100: "Continuação do ato.\n"}
+    references = {"P99-L1": (99, 1, "Cabeçalho do ato."),
+                  "P100-L1": (100, 1, "Continuação do ato.")}
+    valid = {"id": "ANV8-P100-A", "paginas_origem": [100],
+             "evidencias": [{"trecho_ref": {"inicio": "P99-L1", "fim": "P100-L1"}}]}
+    invalid = {"id": "ANV8-P100-B", "paginas_origem": [100],
+               "evidencias": [{"pagina": 99, "trecho_literal": "Cabeçalho do ato."}]}
+    result = {"registros": [valid, invalid], "paginas": [{"pagina": 100, "estado": "analisada"}],
+              "reconciliacao_anexos": []}
+    issues = luna._isolate_invalid_citations(result, [100], {99, 100}, pages, references)
+    assert [issue["registro_id"] for issue in issues] == ["ANV8-P100-B"]
+    assert [record["id"] for record in result["registros"]] == ["ANV8-P100-A"]
+    assert result["registros"][0]["paginas_origem"] == [99, 100]
+    assert result["registros"][0]["evidencias"] == [
+        {"pagina": 99, "trecho_literal": "Cabeçalho do ato."},
+        {"pagina": 100, "trecho_literal": "Continuação do ato."},
+    ]
+    assert result["paginas"][0]["estado"] == "pendente"
+
+
+def test_luna_truncamento_posterior_preserva_fichas_e_pdf(monkeypatch):
+    monkeypatch.setenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS", "true")
+    calls = []
+
+    def request(messages, *args, **kwargs):
+        targets = json.loads(messages[-1]["content"])["paginas_alvo"]
+        calls.append(targets)
+        if targets == [1, 2]:
+            return response(targets, [full_record(1)])
+        raise v.AnvisaOutputLimit("Resposta salva incompleta.")
+
+    monkeypatch.setattr(luna, "_request", request)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=_payload(source(4)),
+                                       headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 200, result.text
+    data = result.json()
+    assert calls == [[1, 2], [3, 4]]
+    assert data["com_ressalvas"]
+    assert data["report_context"]["pdf"]["fichas_no_pdf"] == 1
+    assert "Fonte p. 3" in data["report_markdown"]
+    assert len(PdfReader(io.BytesIO(base64.b64decode(data["report_pdf_base64"]))).pages) <= 25
+
+
+def test_luna_checkpoint_retoma_so_pendencia_e_preserva_ficha(monkeypatch):
+    monkeypatch.setenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS", "true")
+    monkeypatch.setattr(luna, "_luna_analysis_ranges", lambda pages: [[1], [2], [3]])
+    calls = []
+    approved = full_record(2)
+
+    def request(messages, *args, **kwargs):
+        data = json.loads(messages[-1]["content"])
+        targets = data.get("paginas_alvo")
+        calls.append(targets)
+        if targets is None:
+            return {"sintese": [{"texto": "Fichas conferidas.", "ids_eventos": ["ANV8-P1-A"]}]}
+        if targets == [2] and "ids_fichas_preservadas" in data:
+            assert data["ids_fichas_preservadas"] == ["ANV8-P2-A"]
+            return response(targets, [full_record(2), dict(full_record(2), id="ANV8-P2-ALIAS"),
+                                      full_record(2, suffix="B")])
+        result = response(targets, [full_record(targets[0])])
+        if targets == [2]:
+            result["paginas"][0].update(estado="pendente", observacao="Inventário em conferência.")
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    client = _client(monkeypatch)
+    payload = _payload(source(3))
+    headers = {"X-Internal-Token": "token-sintetico"}
+    first = client.post("/v1/analyze-anvisa-v8", json=payload, headers=headers)
+    assert first.status_code == 200, first.text
+    assert first.json()["com_ressalvas"]
+    assert calls == [[1], [2], [3]]
+    calls.clear()
+    payload["resume_luna_pending"] = True
+    second = client.post("/v1/analyze-anvisa-v8", json=payload, headers=headers)
+    assert second.status_code == 200, second.text
+    result = second.json()
+    assert not result["com_ressalvas"]
+    assert calls == [[2], None]
+    assert result["report_context"]["analysis_checkpoint"]["lotes_reutilizados"] == 3
+    with ZipFile(io.BytesIO(base64.b64decode(result["bundle_base64"]))) as bundle:
+        records = [json.loads(row) for row in bundle.read("dados_anvisa_v8.jsonl").splitlines()]
+    assert {r["id"] for r in records} == {"ANV8-P1-A", approved["id"], "ANV8-P2-B", "ANV8-P3-A"}
+    assert len(records) == 4
+    assert 1 <= len(PdfReader(io.BytesIO(base64.b64decode(result["report_pdf_base64"])), strict=True).pages) <= 25
+    calls.clear()
+    third = client.post("/v1/analyze-anvisa-v8", json=payload, headers=headers)
+    assert third.status_code == 200, third.text
+    assert calls == []
+
+
+def test_luna_rejeita_retomada_sem_checkpoint(monkeypatch):
+    monkeypatch.setenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS", "true")
+    monkeypatch.setattr(luna, "_request", lambda *a, **kw: pytest.fail("Retomada sem checkpoint não pode chamar o modelo."))
+    payload = dict(_payload(source(1)), resume_luna_pending=True)
+    result = _client(monkeypatch).post("/v1/analyze-anvisa-v8", json=payload,
+                                       headers={"X-Internal-Token": "token-sintetico"})
+    assert result.status_code == 409
+
+
+def test_luna_checkpoint_sobrevive_a_falha_em_lote_posterior(monkeypatch):
+    monkeypatch.setenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS", "true")
+    monkeypatch.setattr(luna, "_luna_analysis_ranges", lambda pages: [[1], [2]])
+    calls = []
+    blocked = True
+
+    def request(messages, *args, **kwargs):
+        targets = json.loads(messages[-1]["content"]).get("paginas_alvo")
+        calls.append(targets)
+        if targets is None:
+            return {"sintese": [{"texto": "Fichas conferidas.", "ids_eventos": ["ANV8-P1-A"]}]}
+        if blocked and targets == [2]:
+            raise v.AnvisaError("IA: falha de transporte simulada.")
+        return response(targets, [full_record(targets[0])])
+
+    monkeypatch.setattr(luna, "_request", request)
+    client = _client(monkeypatch)
+    payload = _payload(source(2))
+    headers = {"X-Internal-Token": "token-sintetico"}
+    assert client.post("/v1/analyze-anvisa-v8", json=payload, headers=headers).status_code == 502
+    assert calls == [[1], [2]]
+    calls.clear()
+    blocked = False
+    result = client.post("/v1/analyze-anvisa-v8", json=payload, headers=headers)
+    assert result.status_code == 200, result.text
+    assert calls == [[2], None]
+    assert result.json()["report_context"]["analysis_checkpoint"]["lotes_reutilizados"] == 1

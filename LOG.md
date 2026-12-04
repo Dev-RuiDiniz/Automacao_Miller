@@ -8275,3 +8275,11 @@ como pendente. O renderizador tenta preservar as fichas verificadas
 individualmente e continua as demais faixas. Respostas truncadas por
 limite de saída também permanecem em revisão. A conclusão exige uma
 ficha pertinente validada, e o PDF declara as lacunas de cobertura.
+
+## 2026-12-03 — Ajusta lotes Luna pela densidade do Markdown
+
+O planejador local usa volume de texto, ocorrências de processos e linhas de tabela para reduzir faixas densas. A validação em modo com ressalvas isola a ficha com citação inválida, preserva o vínculo pendente no inventário e só estende a origem a uma página adjacente com referência numerada contínua. A resposta salva do protocolo de 144 páginas foi usada em replay local, sem chamada ao provedor.
+
+## 2026-12-03 — Persiste lotes do Luna para retomada direcionada
+
+O renderizador grava um checkpoint privado por protocolo e retoma apenas as pendências, preservando fichas aprovadas. O portal oferece a continuação quando o relatório com ressalvas referencia um checkpoint Luna. A ausência desse estado interrompe a retomada antes de qualquer chamada. Os testes de replay foram executados sem rede.

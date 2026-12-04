@@ -46,6 +46,14 @@ def _latest(artifacts: list[dict], kind: str) -> dict | None:
                key=lambda a: int(a["version"]), default=None)
 
 
+def has_pending_luna_checkpoint(report_context):
+    if not isinstance(report_context, dict):
+        return False
+    checkpoint = report_context.get("analysis_checkpoint")
+    return (report_context.get("com_ressalvas") is True and isinstance(checkpoint, dict)
+            and checkpoint.get("checkpoint_luna") is True)
+
+
 def load_checkpoint(submission: Any, artifacts: list[dict]) -> dict:
     """O cliente não escolhe caminhos, versões nem a etapa a reutilizar."""
     context = {"resume_stage": "conversion", "submission_id": submission.submission_id,
@@ -99,6 +107,9 @@ def load_checkpoint(submission: Any, artifacts: list[dict]) -> dict:
     # Relatórios antigos sem vínculo/hash verificável não são checkpoints seguros.
     if (report is None or report["version"] < source["version"] or not report.get("sha256")
             or report_metadata.get("source_markdown_sha256") != source["sha256"]):
+        return context
+    if has_pending_luna_checkpoint(report_metadata.get("report_context") or {}):
+        context["resume_luna_pending"] = True
         return context
     try:
         report_text = _read(report, submission.sha256).decode("utf-8")

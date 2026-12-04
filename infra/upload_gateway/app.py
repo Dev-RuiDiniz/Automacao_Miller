@@ -102,7 +102,10 @@ class InMemoryStore:
             item = self.get(submission_id)
             if item is None:
                 raise KeyError(submission_id)
-            if item.status != "erro" or item.updated_at != expected_updated_at or any(a["status"] == "em_processamento" for a in self.attempts.get(submission_id, [])):
+            eligible = item.status == "erro" or (
+                item.status == "concluido" and item.current_stage == "relatorio_com_ressalvas")
+            active = any(a["status"] == "em_processamento" for a in self.attempts.get(submission_id, []))
+            if not eligible or item.updated_at != expected_updated_at or active:
                 raise ValueError("processamento_em_andamento")
             self.add_review(submission_id, "reprocessamento_autorizado", "Retomada a partir de " + LABELS[stage] + ".", actor)
             self.update(submission_id, current_stage="retomada_solicitada", message="Retomada solicitada a partir de " + LABELS[stage] + ".")
@@ -277,11 +280,13 @@ class PostgresStore:
 
     def request_processing_resume(self, submission_id: str, actor: str, stage: str, expected_updated_at: str) -> None:
         with psycopg.connect(self.database_url) as connection:
-            row = connection.execute("SELECT status, updated_at FROM automacao_miller.documents WHERE submission_id = %s FOR UPDATE", (submission_id,)).fetchone()
+            row = connection.execute("SELECT status, updated_at, current_stage FROM automacao_miller.documents WHERE submission_id = %s FOR UPDATE", (submission_id,)).fetchone()
             if row is None:
                 raise KeyError(submission_id)
             active = connection.execute("SELECT 1 FROM automacao_miller.processing_attempts WHERE submission_id = %s AND status = 'em_processamento' LIMIT 1", (submission_id,)).fetchone()
-            if row[0] != "erro" or row[1] != datetime.fromisoformat(expected_updated_at) or active:
+            status, updated_at, stage_before = row
+            eligible = status == "erro" or (status == "concluido" and stage_before == "relatorio_com_ressalvas")
+            if not eligible or updated_at != datetime.fromisoformat(expected_updated_at) or active:
                 raise ValueError("operacao_em_andamento")
             note = "Retomada a partir de " + LABELS[stage] + "."
             connection.execute(
@@ -764,10 +769,14 @@ def resume_preview(submission_id: str) -> dict[str, str]:
     item = store.get(submission_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Protocolo não encontrado.")
-    if item.status != "erro":
-        raise HTTPException(status_code=409, detail="A retomada está disponível somente para documentos com erro.")
+    partial = item.status == "concluido" and item.current_stage == "relatorio_com_ressalvas"
+    if item.status != "erro" and not partial:
+        raise HTTPException(status_code=409, detail="A retomada exige erro ou pendências salvas.")
     checkpoint = processing_checkpoint(submission_id)
-    return {"stage": checkpoint["resume_stage"], "label": LABELS[checkpoint["resume_stage"]]}
+    if partial and not checkpoint.get("resume_luna_pending"):
+        raise HTTPException(status_code=409, detail="O relatório não tem checkpoint de pendências do Luna.")
+    return {"stage": checkpoint["resume_stage"],
+            "label": "pendências do Luna" if checkpoint.get("resume_luna_pending") else LABELS[checkpoint["resume_stage"]]}
 
 
 @app.post("/api/v1/submissions/{submission_id}/reprocess", status_code=202, dependencies=[Depends(require_landing_access)])

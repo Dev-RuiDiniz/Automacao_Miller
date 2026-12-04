@@ -8283,3 +8283,7 @@ O planejador local usa volume de texto, ocorrências de processos e linhas de ta
 ## 2026-12-03 — Persiste lotes do Luna para retomada direcionada
 
 O renderizador grava um checkpoint privado por protocolo e retoma apenas as pendências, preservando fichas aprovadas. O portal oferece a continuação quando o relatório com ressalvas referencia um checkpoint Luna. A ausência desse estado interrompe a retomada antes de qualquer chamada. Os testes de replay foram executados sem rede.
+
+## 2026-12-04 — Consolida pendências de páginas de contexto
+
+O ensaio sintético na VPS de 04/12 mostrou que um bloco pendente exclusivo do contexto encerrava a síntese apesar de haver três fichas validadas. A finalização local transfere essa pendência para as páginas-alvo responsáveis e descarta a cópia contextual sem vínculo. O replay local do checkpoint sintético preservou as três fichas e gerou um PDF de quatro páginas.

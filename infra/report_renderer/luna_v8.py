@@ -1955,9 +1955,44 @@ def _only_distinct_boundaries(index, touched, reopened, scopes, ids, bounds):
     return confirmed == touched
 
 
-def _plan_completion(part, number, targets, pages):
+def _route_context_pending(parts, ranges, pages):
+    owners = {page: index for index, targets in enumerate(ranges) for page in targets}
+    pending = set()
+    updated = list(parts)
+    for index, (part, targets) in enumerate(zip(parts, ranges)):
+        if part is None:
+            continue
+        rows, records, inventory, count = part
+        sent = set(_window(targets, len(pages)))
+        context = sent.difference(targets)
+        retained = []
+        for block in inventory:
+            if block["estado_revisao"] != "pendente" or not context:
+                retained.append(block)
+                continue
+            scope = _inventory_extent(block)
+            if (scope and scope <= context
+                    and not _block_ids(block) and all(parts[owners[p]] is not None for p in scope)):
+                pending.update(scope)
+                count -= v._evidence(block, pages, sent)
+            else:
+                retained.append(block)
+        if len(retained) != len(inventory):
+            updated[index] = [rows, records, retained, count]
+    for page in pending:
+        index = owners[page]
+        rows, records, inventory, count = updated[index]
+        updated[index] = [[dict(row, estado="pendente",
+                                observacao="Pendência documental identificada em lote vizinho.")
+                           if row["pagina"] == page and row["estado"] != "pendente" else row for row in rows],
+                          records, inventory, count]
+    return updated
+
+
+def _plan_completion(part, number, targets, pages, *, defer_context=False):
     reviewed, records, inventory, _ = part
     target_set = set(targets)
+    context_pages = set(_window(targets, len(pages))).difference(target_set) if defer_context else set()
     record_pages = {record["id"]: _record_page(record) for record in records}
     pending_ids = {record["id"] for record in records if _review_pending(record)}
     pending = {row["pagina"] for row in reviewed if row["estado"] == "pendente"}
@@ -1971,6 +2006,8 @@ def _plan_completion(part, number, targets, pages):
         block_targets.append(scope)
         if block["estado_revisao"] == "pendente" or block.get("pendencias") or ids & pending_ids:
             if not scope:
+                if context_pages and not ids and _inventory_extent(block) <= context_pages:
+                    continue
                 raise v.StructureValidationError("bloco_pendente_sem_pagina_alvo", "/reconciliacao_anexos",
                                                  block, "Bloco pendente com página-alvo na faixa.")
             reopened.add(index)
@@ -2273,6 +2310,8 @@ def _review_remaining(parts, ranges, pages, base, request, diagnose, work, conso
 
 def _consolidate(parts, ranges, pages, base, request, diagnose, *, review=False, saved_consolidation=None,
                  history=lambda: (), boundary_proofs=None, allow_qualified=False):
+    if allow_qualified:
+        parts = _route_context_pending(parts, ranges, pages)
     inputs = [{"paginas": reviewed, "registros": [record for record in records if not _review_pending(record)],
                "reconciliacao_anexos": inventory} for reviewed, records, inventory, _ in parts]
     data = {}
@@ -2420,6 +2459,12 @@ def _checkpoint_luna_parts(checkpoint, planned_ranges, pages, base, request, dia
     if ([page for targets in ranges for page in targets] != list(pages)
             or any(not targets for targets in ranges)):
         raise v.AnvisaError("VALIDAÇÃO: as faixas do checkpoint Luna divergem do Markdown.")
+    cached_parts = [state["parts"].get(str(index)) for index in range(1, len(ranges) + 1)]
+    routed = _route_context_pending(cached_parts, ranges, pages)
+    if routed != cached_parts:
+        state["parts"] = {str(index): part for index, part in enumerate(routed, 1) if part is not None}
+        state["summary"] = None
+        checkpoint.save(state)
     parts = []
     reused = 0
     for index, targets in enumerate(ranges, 1):
@@ -2433,7 +2478,7 @@ def _checkpoint_luna_parts(checkpoint, planned_ranges, pages, base, request, dia
             state["deferred"][key] = deferred
         else:
             reused += 1
-            work = _plan_completion(cached, index, targets, pages)
+            work = _plan_completion(cached, index, targets, pages, defer_context=True)
             part = cached
             if work:
                 state["summary"] = None
@@ -2442,6 +2487,12 @@ def _checkpoint_luna_parts(checkpoint, planned_ranges, pages, base, request, dia
             state["parts"][key] = part
             checkpoint.save(state)
         parts.append(part)
+    routed = _route_context_pending(parts, ranges, pages)
+    if routed != parts:
+        parts = routed
+        state["parts"] = {str(index): part for index, part in enumerate(parts, 1)}
+        state["summary"] = None
+        checkpoint.save(state)
     confirmed = {(_record_page(record), _canonical_event_id(record["id"]))
                  for part in parts for record in part[1]}
     missing = {item["pagina"] for group in state["deferred"].values() for item in group

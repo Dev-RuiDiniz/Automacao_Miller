@@ -2815,3 +2815,56 @@ def test_luna_checkpoint_sobrevive_a_falha_em_lote_posterior(monkeypatch):
     assert result.status_code == 200, result.text
     assert calls == [[2], None]
     assert result.json()["report_context"]["analysis_checkpoint"]["lotes_reutilizados"] == 1
+
+
+@pytest.mark.parametrize(("owner_pending", "interrupted"), [(False, False), (True, False), (True, True)])
+def test_luna_finaliza_pdf_quando_lote_vizinho_devolve_inventario_pendente(monkeypatch, owner_pending, interrupted):
+    monkeypatch.setenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS", "true")
+    calls = []
+
+    def request(messages, *args, **kwargs):
+        data = json.loads(messages[-1]["content"])
+        targets = data["paginas_alvo"]
+        calls.append(targets)
+        if targets == [1, 2]:
+            assert 4 in data["paginas_contexto"]
+            result = response(targets, [full_record(1), full_record(2)])
+            result["reconciliacao_anexos"].append({
+                "estado_revisao": "pendente", "paginas": [4],
+                "limites": {"inicio": "P4-L2", "fim": "P4-L4"},
+                "unidades_fonte": [{"ids_eventos": []}],
+                "pendencias": ["Continuação ausente na fonte."],
+            })
+            return result
+        if interrupted:
+            raise v.AnvisaError("IA: interrupção simulada antes do lote responsável.")
+        result = response(targets, [full_record(3)])
+        result["reconciliacao_anexos"][0].update(paginas=[3], limites={"inicio": "P3-L2", "fim": "P3-L4"})
+        if owner_pending:
+            result["paginas"][1].update(estado="pendente", observacao="Continuação ausente na fonte.")
+        return result
+
+    monkeypatch.setattr(luna, "_request", request)
+    client = _client(monkeypatch)
+    payload = _payload(source(4))
+    headers = {"X-Internal-Token": "token-sintetico"}
+    if interrupted:
+        failed = client.post("/v1/analyze-anvisa-v8", json=payload, headers=headers)
+        assert failed.status_code == 502, failed.text
+        interrupted = False
+        expected = [[1, 2], [3, 4], [3, 4]]
+    else:
+        expected = [[1, 2], [3, 4]]
+    result = client.post("/v1/analyze-anvisa-v8", json=payload, headers=headers)
+    assert result.status_code == 200, result.text
+    report = result.json()
+    assert calls == expected
+    assert report["com_ressalvas"]
+    with ZipFile(io.BytesIO(base64.b64decode(report["bundle_base64"]))) as bundle:
+        coverage = json.loads(bundle.read("cobertura_anvisa_v8.json"))
+        records = [json.loads(line) for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()]
+        assert [row["pagina"] for row in coverage["ressalvas_de_cobertura"]] == [4]
+        assert {r["id"] for r in records} == {"ANV8-P1-A", "ANV8-P2-A", "ANV8-P3-A"}
+    pdf = PdfReader(io.BytesIO(base64.b64decode(report["report_pdf_base64"])), strict=True)
+    assert 1 <= len(pdf.pages) <= 25
+    assert "Concluído com ressalvas" in (pdf.pages[0].extract_text() or "")

@@ -1364,3 +1364,7 @@ local nem comprova o estado atual da VPS.
 
 Quando a revisão permanecer incompleta, o ensaio local pode publicar as fichas aprovadas com status **Concluído com ressalvas**. O relatório registra página e motivo das lacunas e mantém o limite de 25 páginas. A validação das fichas e das citações continua obrigatória.
 No Luna, priorize atos com vínculo comprovado à Anvisa e ao recorte do cliente. Registre incertezas secundárias como ressalvas com página e motivo. Mantenha a revisão aberta quando faltar prova de um fato essencial ou da pertinência.
+
+No Luna, cada lote tem até 50 páginas-alvo e pode fechar antes conforme o volume de texto, os identificadores de processo e a presença de tabelas no Markdown. As páginas vizinhas continuam disponíveis como contexto. Em conclusão com ressalvas, uma citação sem validação deixa a ficha e seu vínculo de inventário em revisão, preservando as demais fichas verificadas. Uma referência contínua por linhas pode fundamentar a inclusão de uma página adjacente na origem da ficha. Fichas baseadas apenas no contexto ficam com o lote responsável.
+
+No Luna com conclusão com ressalvas, persista as faixas e as fichas validadas por protocolo, hash do Markdown, provedor e contrato. Ao continuar as pendências, envie somente as páginas-alvo ainda abertas e seu contexto, preserve as fichas aprovadas e confira os vínculos do inventário antes de fechar a cobertura.

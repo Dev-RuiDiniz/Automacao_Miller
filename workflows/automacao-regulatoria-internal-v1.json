@@ -509,7 +509,7 @@
         "url": "http://report-renderer:8091/v1/analyze-anvisa-v8",
         "responseFormat": "json",
         "jsonParameters": true,
-        "bodyParametersJson": "={{ (() => { const source = $('Internal Storage - Prepare keys').first().json; return JSON.stringify({ markdown: source.markdown, page_count: source.metadata.page_count, markdown_sha256: source.metadata.markdown_sha256, source_filename: source.source_filename, warnings: source.warnings || [], diagnostic_context: { submission_id: source.submission_id, attempt_number: Number(source.attempt_number), execution_id: String($execution.id) } }); })() }}",
+        "bodyParametersJson": "={{ (() => { const source = $('Internal Storage - Prepare keys').first().json; return JSON.stringify({ markdown: source.markdown, page_count: source.metadata.page_count, markdown_sha256: source.metadata.markdown_sha256, source_filename: source.source_filename, warnings: source.warnings || [], resume_luna_pending: source.resume_luna_pending === true, diagnostic_context: { submission_id: source.submission_id, attempt_number: Number(source.attempt_number), execution_id: String($execution.id) } }); })() }}",
         "headerParametersJson": "={{ JSON.stringify({ 'X-Internal-Token': $env.INTERNAL_API_TOKEN }) }}",
         "options": {
           "timeout": "={{ Number($env.OPENROUTER_TIMEOUT_SECONDS || 0) > 0 ? (Number($env.OPENROUTER_TIMEOUT_SECONDS) + 120) * 1000 : 0 }}",

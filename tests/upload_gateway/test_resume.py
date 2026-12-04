@@ -229,3 +229,17 @@ def test_v8_checkpoint_reuses_pdf_from_verified_bundle(tmp_path, monkeypatch):
     assert base64.b64decode(result['resume_report']['prepared_pdf_base64']) == pdf
     (tmp_path / bundle['storage_key']).write_bytes(b'corrompido')
     assert client.post(f'/api/v1/submissions/{sid}/reprocess', headers=AUTH).status_code == 409
+
+
+def test_resume_concluido_com_checkpoint_luna_volta_apenas_para_analise(tmp_path, monkeypatch):
+    client, sid, calls = failed_document(tmp_path, monkeypatch)
+    markdown = markdown_artifact(tmp_path, sid)
+    report_artifact(tmp_path, sid, markdown, prompt="V8-autossuficiente",
+                    info={"com_ressalvas": True, "analysis_checkpoint": {"checkpoint_luna": True}})
+    gateway.store.update(sid, status="concluido", current_stage="relatorio_com_ressalvas")
+    preview = client.get(f"/api/v1/submissions/{sid}/resume", headers=AUTH)
+    assert preview.json() == {"stage": "analysis", "label": "pendências do Luna"}
+    result = client.post(f"/api/v1/submissions/{sid}/reprocess", headers=AUTH)
+    assert result.status_code == 202
+    assert calls == [{"submission_id": sid, "source": "processing_resume"}]
+    assert gateway.processing_checkpoint(sid)["resume_luna_pending"] is True

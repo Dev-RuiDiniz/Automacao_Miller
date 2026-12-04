@@ -1713,3 +1713,7 @@ Só avançar quando todos os itens P0 estiverem decididos, os itens P1 críticos
 ## Como manter este arquivo
 
 Marque uma tarefa como concluída somente com evidência. Ao verificar estado remoto, registre a data e a origem da confirmação. Registre decisões e incidentes no LOG.md sem incluir senhas, tokens, dados pessoais ou conteúdo de documentos reais.
+
+## Checkpoint Luna
+
+- Implementação local da retomada por lote com validação offline. A publicação e a verificação no n8n implantado ficam pendentes.

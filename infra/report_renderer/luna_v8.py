@@ -26,6 +26,7 @@ MODEL = f"openai/{OPENAI_MODEL}"
 OBSERVATION_LIMIT = 96
 IMPEDIMENT_REASON_LIMIT = 512
 CONTEXT_OVERLAP = 2
+LUNA_BATCH_LOAD_LIMIT = 280_000
 REVIEW_GROUP_PAGES = 6
 REVIEW_RECORD_LIMIT = 12
 SUMMARY_ITEMS = 6
@@ -883,7 +884,7 @@ def _analysis_ranges(pages):
     return [list(range(1, middle + 1)), list(range(middle + 1, page_count + 1))]
 
 
-def _luna_analysis_ranges(pages):
+def _legacy_luna_analysis_ranges(pages):
     max_pages = 50
     if len(pages) <= 2 * max_pages:
         ranges = _analysis_ranges(pages)
@@ -895,6 +896,25 @@ def _luna_analysis_ranges(pages):
         return [list(range(1, middle + 1)), list(range(middle + 1, len(pages) + 1))]
     return [list(range(start, min(start + max_pages, len(pages) + 1)))
             for start in range(1, len(pages) + 1, max_pages)]
+
+
+def _luna_analysis_ranges(pages):
+    ranges = []
+    for targets in _legacy_luna_analysis_ranges(pages):
+        batch = []
+        load = 0
+        for page in targets:
+            text = pages[page]
+            # Uma página densa continua indivisível; a carga limita a soma das demais.
+            weight = len(text.encode()) + 1_000 * len(set(PROCESS.findall(text)))
+            weight += 160 * sum(line.count("|") >= 2 for line in text.splitlines())
+            if batch and load + weight > LUNA_BATCH_LOAD_LIMIT:
+                ranges.append(batch)
+                batch, load = [], 0
+            batch.append(page)
+            load += weight
+        ranges.append(batch)
+    return ranges
 
 
 def _canonical_event_id(identifier, *, restore_page_marker=False):
@@ -1567,16 +1587,79 @@ def _validate_coverage(result, targets, sent, pages, *, allow_pending):
     return reviewed, records, inventory, count + unlinked_count
 
 
+def _isolate_invalid_citations(result, targets, sent, pages, references):
+    records = result.get("registros")
+    if not isinstance(records, list):
+        return []
+    retained, rejected, rejected_ids = [], [], set()
+    for index, record in enumerate(records):
+        candidate = {"registros": [deepcopy(record)]}
+        try:
+            _resolve_evidence_references(candidate, pages, references, sent)
+            resolved = candidate["registros"][0]
+            if isinstance(resolved, dict) and isinstance(resolved.get("paginas_origem"), list):
+                origin = resolved["paginas_origem"]
+                if (all(type(page) is int and page in sent for page in origin)
+                        and len(set(origin)) == len(origin)):
+                    evidenced = _evidenced_pages(resolved)
+                    # Só estende a origem adjacente quando a mesma citação numerada
+                    # atravessa a fronteira que a ficha já declara.
+                    for node in v._walk(record):
+                        locator = node.get("trecho_ref")
+                        if not isinstance(locator, dict):
+                            continue
+                        start, end = (references.get(locator["inicio"]),
+                                      references.get(locator.get("fim", locator["inicio"])))
+                        if start and end and end[0] == start[0] + 1:
+                            interval = {start[0], end[0]}
+                            if interval <= evidenced and interval.intersection(origin):
+                                origin[:] = sorted(set(origin).union(interval))
+                    v._evidence(resolved, pages, set(origin), path=f"/registros/{index}",
+                                record_id=resolved.get("id"))
+        except (v.EvidenceValidationError, v.StructureValidationError) as exc:
+            identifier = record.get("id") if isinstance(record, dict) else None
+            identifier = identifier if isinstance(identifier, str) else None
+            rejected.append(dict(exc.diagnostic, registro_id=identifier, indice_ficha=index))
+            rejected_ids.add(identifier)
+            continue
+        retained.append(candidate["registros"][0])
+    result["registros"] = retained
+    if not rejected:
+        return []
+    affected = {page for rid in rejected_ids if (page := _draft_id_page(rid)) in targets}
+    if not affected or None in rejected_ids:
+        affected.update(targets)
+    reason = "Ficha com citação sem validação documental."
+    inventory = result.get("reconciliacao_anexos")
+    for block in inventory if isinstance(inventory, list) else []:
+        if rejected_ids.intersection(_draft_block_ids(block) or []):
+            block.update(estado_revisao="pendente", pendencias=[*(block.get("pendencias") or []), reason])
+    rows = result.get("paginas")
+    for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, dict) and type(row.get("pagina")) is int and row["pagina"] in affected:
+            row.update(estado="pendente", observacao=reason)
+    return rejected
+
+
 def _validate_part(result, targets, sent, pages, references, *, allow_pending=False, event_aliases=None,
-                   review_notices=None, boundary_proofs=None):
+                   review_notices=None, boundary_proofs=None, isolate_citations=False):
     restored = _restore_literal_evidence(result, pages, sent)
+    raw = result
+    if isolate_citations:
+        rejected = _isolate_invalid_citations(restored, targets, sent, pages, references)
+        if rejected:
+            indexes = {item["indice_ficha"] for item in rejected}
+            raw = dict(result, registros=[record for index, record in enumerate(result["registros"])
+                                          if index not in indexes])
+            if review_notices is not None:
+                review_notices["citacoes_isoladas"] = rejected
     _resolve_evidence_references(restored, pages, references, sent)
     aliases = _normalize_event_ids(restored, set(targets))
     _resolve_inventory_limits(restored, result.get("reconciliacao_anexos"), references, set(targets), sent,
                               allow_pending=allow_pending, boundary_proofs=boundary_proofs)
     if allow_pending:
-        notices = _reopen_unverified_reciprocal_relations(restored, result, targets, sent, pages, references)
-        notices.extend(_discard_unverified_drafts(restored, result, targets, sent, pages, references))
+        notices = _reopen_unverified_reciprocal_relations(restored, raw, targets, sent, pages, references)
+        notices.extend(_discard_unverified_drafts(restored, raw, targets, sent, pages, references))
         if notices and review_notices is not None:
             review_notices["relacoes_em_revisao"] = notices
     checked = _validate_coverage(restored, targets, sent, pages, allow_pending=allow_pending)
@@ -1787,7 +1870,8 @@ def _part(pages, targets, base, request, diagnose, *, resume=None, boundary_proo
                     record["conferencia_integridade"] = {"estado": "pendente",
                                                          "pendencias": ["Conferência de integridade não informada."]}
         checked = _validate_part(result, targets, sent, pages, references, allow_pending=True,
-                                 review_notices=review_notices, boundary_proofs=boundary_proofs)
+                                 review_notices=review_notices, boundary_proofs=boundary_proofs,
+                                 isolate_citations=allow_qualified and boundary_proofs is None)
         if deferred_records is not None:
             deferred_records.extend(deferred)
         if review_notices:
@@ -2255,8 +2339,127 @@ def _consolidate(parts, ranges, pages, base, request, diagnose, *, review=False,
         raise v.AnvisaError(f"VALIDAÇÃO: {label} rejeitada. Diagnóstico: {reference}.") from None
 
 
+def checkpoint_identity(source_hash, page_count, provider):
+    instructions = (ANALYSIS_INSTRUCTIONS, CLIENT_SCOPE_INSTRUCTIONS, INSTRUCTIONS)
+    contract = [instructions, output_schema()]
+    return {"schema": "luna-lotes-v1", "source_sha256": source_hash, "pages": page_count,
+            "provider": provider, "model": MODEL, "prompt_sha256": v.PROMPT_HASH,
+            "contract_sha256": v._sha(v._json(contract))}
+
+
+def _resume_luna_part(part, targets, pages, work, base, request, diagnose):
+    pending = work.source["paginas_alvo"]
+    previous = {r["id"]: r for r in part[1] if not _review_pending(r)}
+    data = dict(work.source, ids_fichas_preservadas=list(previous))
+    messages = [*base, {"role": "system", "content":
+                        "Revise somente paginas_alvo. Em registros, devolva apenas fichas novas. "
+                        "Use os IDs preservados para vincular as fichas já conferidas ao inventário."},
+                {"role": "user", "content": v._json(data).decode()}]
+    try:
+        result = request(messages, output_schema())
+    except v.AnvisaOutputLimit:
+        return part
+    saved = deepcopy(result)
+    added = result.get("registros")
+    if isinstance(added, list):
+        sent = set(work.source["paginas_enviadas"])
+
+        def signature(record):
+            return json.dumps({key: value for key, value in record.items() if key != "id"},
+                              ensure_ascii=False, sort_keys=True)
+
+        known = {signature(record): record["id"] for record in previous.values()}
+        aliases = {}
+        retained = []
+        for record in added:
+            identifier = record.get("id") if isinstance(record, dict) else None
+            if not isinstance(identifier, str):
+                retained.append(record)
+                continue
+            if identifier in previous:
+                continue
+            checked, _ = _recover_verified_records({"registros": [record]}, pending, sent, pages, work.references)
+            match = known.get(signature(checked[0])) if checked else None
+            if match:
+                aliases[identifier] = match
+            else:
+                retained.append(record)
+        result = dict(result, registros=retained)
+        for node in v._walk(result):
+            ids = node.get("ids_eventos")
+            if isinstance(ids, list) and all(isinstance(identifier, str) for identifier in ids):
+                node["ids_eventos"] = list(dict.fromkeys(aliases.get(identifier, identifier) for identifier in ids))
+            related_id = node.get("id_evento")
+            if isinstance(related_id, str) and related_id in aliases:
+                node["id_evento"] = aliases[related_id]
+    try:
+        return _complete_part(part, targets, pages, work, result, {})
+    except (v.StructureValidationError, v.EvidenceValidationError) as exc:
+        diagnose({"falha_retoma_luna": exc.diagnostic, "paginas_alvo": pending,
+                  "resposta_rejeitada": saved})
+        try:
+            recovered, _ = _recover_verified_records(result, pending, set(work.source["paginas_enviadas"]),
+                                                     pages, work.references)
+        except (AttributeError, TypeError):
+            return part
+        for record in recovered:
+            previous.setdefault(record["id"], record)
+        records = list(previous.values())
+        sent = set(_window(targets, len(pages)))
+        count = sum(v._evidence(record, pages, set(record["paginas_origem"]), record_id=record["id"])
+                    for record in records)
+        count += v._evidence(part[2], pages, sent)
+        return part[0], records, part[2], count
+
+
+def _checkpoint_luna_parts(checkpoint, planned_ranges, pages, base, request, diagnose):
+    state = checkpoint.load()
+    if state is None:
+        state = {"ranges": planned_ranges, "parts": {}, "deferred": {}, "summary": None}
+    ranges = state["ranges"]
+    if ([page for targets in ranges for page in targets] != list(pages)
+            or any(not targets for targets in ranges)):
+        raise v.AnvisaError("VALIDAÇÃO: as faixas do checkpoint Luna divergem do Markdown.")
+    parts = []
+    reused = 0
+    for index, targets in enumerate(ranges, 1):
+        key = str(index)
+        cached = state["parts"].get(key)
+        if cached is None:
+            state["summary"] = None
+            deferred = []
+            part = _part(pages, targets, base, request, diagnose, deferred_records=deferred,
+                         allow_qualified=True)
+            state["deferred"][key] = deferred
+        else:
+            reused += 1
+            work = _plan_completion(cached, index, targets, pages)
+            part = cached
+            if work:
+                state["summary"] = None
+                part = _resume_luna_part(cached, targets, pages, work, base, request, diagnose)
+        if cached != part:
+            state["parts"][key] = part
+            checkpoint.save(state)
+        parts.append(part)
+    confirmed = {(_record_page(record), _canonical_event_id(record["id"]))
+                 for part in parts for record in part[1]}
+    missing = {item["pagina"] for group in state["deferred"].values() for item in group
+               if (item["pagina"], _canonical_event_id(item["id"])) not in confirmed}
+    if missing:
+        for index, part in enumerate(parts, 1):
+            rows, records, inventory, count = part
+            updated = [dict(row, estado="pendente", observacao="Ficha de contexto não confirmada pelo lote responsável.")
+                       if row["pagina"] in missing and row["estado"] != "pendente" else row for row in rows]
+            if updated != rows:
+                parts[index - 1] = state["parts"][str(index)] = (updated, records, inventory, count)
+                state["summary"] = None
+                checkpoint.save(state)
+    return state, parts, reused
+
+
 def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diagnostic_sink, budget=None, resume=None,
-            saved_responses=None, allow_qualified=False):
+            saved_responses=None, allow_qualified=False, lot_checkpoint=None):
     source_hash = hashlib.sha256(markdown.encode()).hexdigest()
     markers = list(v.PAGE.finditer(markdown))
     if source_hash != expected_hash or page_count < 1 or [int(m[1]) for m in markers] != list(range(1, page_count + 1)):
@@ -2355,17 +2558,31 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
     analysis_policy = (CLIENT_SCOPE_INSTRUCTIONS,) if budget is None else ()
     base = [{"role": "system", "content": text}
             for text in (prompt.decode(), ANALYSIS_INSTRUCTIONS, *analysis_policy, INSTRUCTIONS)]
-    ranges = _analysis_ranges(pages) if budget is not None else _luna_analysis_ranges(pages)
+    ranges = (_analysis_ranges(pages) if budget is not None else
+              _legacy_luna_analysis_ranges(pages) if resume else _luna_analysis_ranges(pages))
     boundary_proofs = {} if budget is not None else None
     deferred_records = []
-    parts = [_part(pages, targets, base, request, diagnose,
-                   resume=saved_analyses[index] if index < len(saved_analyses) else None,
-                   boundary_proofs=boundary_proofs, deferred_records=deferred_records,
-                   allow_qualified=allow_qualified)
-             for index, targets in enumerate(ranges)]
-    parts, summary = _consolidate(parts, ranges, pages, base, request, diagnose, review=budget is not None,
-                                  saved_consolidation=saved_consolidation, history=history,
-                                  boundary_proofs=boundary_proofs, allow_qualified=allow_qualified)
+    checkpoint_state = None
+    reused = len(saved_analyses)
+    if lot_checkpoint is not None:
+        checkpoint_state, parts, reused = _checkpoint_luna_parts(lot_checkpoint, ranges, pages, base, request, diagnose)
+        ranges = checkpoint_state["ranges"]
+        deferred_records = [entry for group in checkpoint_state["deferred"].values() for entry in group]
+    else:
+        parts = [_part(pages, targets, base, request, diagnose,
+                       resume=saved_analyses[index] if index < len(saved_analyses) else None,
+                       boundary_proofs=boundary_proofs, deferred_records=deferred_records,
+                       allow_qualified=allow_qualified)
+                 for index, targets in enumerate(ranges)]
+    if checkpoint_state is not None and checkpoint_state["summary"] is not None:
+        summary = checkpoint_state["summary"]
+    else:
+        parts, summary = _consolidate(parts, ranges, pages, base, request, diagnose, review=budget is not None,
+                                      saved_consolidation=saved_consolidation, history=history,
+                                      boundary_proofs=boundary_proofs, allow_qualified=allow_qualified)
+        if checkpoint_state is not None and not any(row["estado"] == "pendente" for part in parts for row in part[0]):
+            checkpoint_state["summary"] = summary
+            lot_checkpoint.save(checkpoint_state)
     reviewed = [row for part in parts for row in part[0]]
     caveats = [{"pagina": row["pagina"], "motivo": row.get("observacao") or "Revisão documental pendente."}
                for row in reviewed if row["estado"] == "pendente"]
@@ -2394,7 +2611,8 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
         "pendencias_integridade": caveats, "evidencias_literais_conferidas": sum(part[3] for part in parts),
         **({"ressalvas_de_cobertura": caveats} if caveats else {}),
         "processamento_incremental": {"modo": "luna_analise_e_sintese" if budget is None else "terra_analise_e_sintese",
-                                      "chamadas": responses_received, "lotes_reutilizados": len(saved_analyses),
+                                      "chamadas": responses_received, "lotes_reutilizados": reused,
+                                      **({"checkpoint_luna": True} if lot_checkpoint is not None else {}),
                                       "metricas_chamadas": metrics, **replay_info,
                                       **({"orcamento_terra": budget.state} if budget is not None else {})},
     }

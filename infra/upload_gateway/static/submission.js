@@ -110,7 +110,8 @@ async function renderActions() {
   toggle(download, canDownload);
   if (canDownload) download.href = endpoint + '/report' + urlToken;
   else download.removeAttribute('href');
-  const canResume = s.status === 'erro';
+  const canResume = s.status === 'erro' || s.concluido_com_ressalvas;
+  retry.textContent = s.concluido_com_ressalvas ? 'Continuar pendências' : 'Reprocessar';
   toggle(retry, canResume);
   if (!canResume) {
     preview = null; previewKey = null;
@@ -126,6 +127,7 @@ async function renderActions() {
       preview = await api(endpoint + '/resume', {cache: 'no-store'});
       previewKey = key;
     } catch (e) {
+      if (s.concluido_com_ressalvas) toggle(retry, false);
       retry.title = e.message;
       el('#resume-error').textContent = e.message;
       return;
@@ -161,12 +163,12 @@ function schedulePoll() {
   }, 5000);
 }
 function openResumeDialog() {
-  if (resuming || !preview || detail.submission.status !== 'erro') return;
+  if (resuming || !preview || (detail.submission.status !== 'erro' && !detail.submission.concluido_com_ressalvas)) return;
   el('#resume-error').textContent = '';
   if (!dialog.open) dialog.showModal();
 }
 async function resumeProcessing() {
-  if (resuming || !dialog.open || !preview || detail.submission.status !== 'erro') return;
+  if (resuming || !dialog.open || !preview || (detail.submission.status !== 'erro' && !detail.submission.concluido_com_ressalvas)) return;
   resuming = true;
   retry.disabled = true; confirmResume.disabled = true; cancelResume.disabled = true;
   confirmResume.textContent = 'Solicitando...';

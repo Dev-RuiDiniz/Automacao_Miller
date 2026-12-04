@@ -725,6 +725,9 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
         context = diagnostics.diagnostic_context(payload.get("diagnostic_context"))
     except ValueError:
         raise HTTPException(status_code=422, detail="Contexto de diagnóstico inválido.") from None
+    resume_luna_pending = payload.get("resume_luna_pending", False)
+    if type(resume_luna_pending) is not bool:
+        raise HTTPException(status_code=422, detail="Retomada de pendências inválida.")
     terra_submission = os.environ.get("ANVISA_TERRA_TEST_SUBMISSION", "").strip()
     use_terra = bool(terra_submission and context.get("submission_id") == terra_submission)
     if use_terra and provider != "openai":
@@ -748,6 +751,8 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
         raise HTTPException(status_code=503, detail="IA: ANVISA_V8_MODEL inválido.")
     if provider == "openai" and model != luna_v8.MODEL:
         raise HTTPException(status_code=503, detail="IA: o modo OpenAI local requer o modelo GPT-6 Luna.")
+    if resume_luna_pending and (model != luna_v8.MODEL or use_terra):
+        raise HTTPException(status_code=409, detail="O checkpoint de pendências exige o Luna.")
     try:
         source_hash = hashlib.sha256(markdown.encode()).hexdigest()
         identity = incremental.identity(source_hash, page_count)
@@ -759,7 +764,14 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
                 ledger_context = terra_budget.checkpoint_for(terra_submission) if use_terra else nullcontext()
                 response_context = (terra_budget.responses_for(terra_submission, source_hash, anvisa_v8.PROMPT_HASH)
                                     if use_terra else nullcontext())
-                with ledger_context as ledger, response_context as saved:
+                qualified = not use_terra and os.getenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS") == "true"
+                scope = context.get("submission_id")
+                lot_context = (analysis_checkpoint.AnalysisCheckpoint(
+                    luna_v8.checkpoint_identity(source_hash, page_count, provider), scope)
+                    if qualified and scope else nullcontext())
+                with ledger_context as ledger, response_context as saved, lot_context as lot_checkpoint:
+                    if resume_luna_pending and (lot_checkpoint is None or lot_checkpoint.load() is None):
+                        raise HTTPException(status_code=409, detail="Checkpoint de pendências Luna indisponível.")
                     budget = terra_budget.TerraBudget(ledger, terra_limit) if use_terra else None
                     resume = None
                     if use_terra and (reference := os.environ.get("ANVISA_TERRA_TEST_RESUME_DIAGNOSTIC", "").strip()):
@@ -775,7 +787,7 @@ def analyze_anvisa_v8(payload: dict[str, Any], x_internal_token: str | None = He
                                                        provider=provider, diagnostic_sink=writer, budget=budget,
                                                        resume=resume,
                                                        saved_responses=terra_budget.SavedResponses(saved) if use_terra else None,
-                                                       allow_qualified=(not use_terra and os.getenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS") == "true"))
+                                                       allow_qualified=qualified, lot_checkpoint=lot_checkpoint)
             else:
                 records, coverage = anvisa_v8.analyze(markdown, page_count, expected_hash, key, timeout,
                                                      diagnostic_sink=writer, checkpoint_store=checkpoint)

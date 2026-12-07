@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from collections import defaultdict
+from itertools import groupby
 from html import escape
 from textwrap import shorten
 
@@ -12,7 +13,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate
 
 from .anvisa_v8 import AnvisaError, _walk
 
@@ -75,15 +76,38 @@ def _synthesis_sections(coverage):
             yield "body", f"{item['texto']} (Fichas: {references})", ""
 
 
-def _review_caveats(coverage):
-    pending = coverage.get("ressalvas_de_cobertura", [])
+def _page_ranges(pages):
+    ordered = sorted(set(pages))
+    ranges = []
+    for _, group in groupby(enumerate(ordered), lambda item: item[1] - item[0]):
+        span = [page for _, page in group]
+        ranges.append(str(span[0]) if len(span) == 1 else f"{span[0]}–{span[-1]}")
+    return ", ".join(ranges)
+
+
+def _review_caveats(coverage, records=(), *, bounded=True):
+    pending = {row["pagina"]: row["motivo"] for row in coverage.get("ressalvas_de_cobertura", [])
+               if row.get("entregavel") != "fora_do_escopo"}
+    grouped = defaultdict(list)
+    for page, reason in sorted(pending.items()):
+        grouped[reason].append(page)
+    notes = [(f"Fonte {'p.' if len(pages) == 1 else 'pp.'} {_brief(_page_ranges(pages), 105)}", reason)
+             for reason, pages in grouped.items()]
+    for record in records:
+        for detail in _details("Ressalva", record.get("ressalvas", [])):
+            notes.append((f"Ficha {record['id']}", detail))
+    if not notes:
+        return
+    yield "appendix", "Ressalvas e limites de cobertura", ""
     if pending:
-        yield "body", "Concluído com ressalvas. O relatório reúne as fichas verificadas. A cobertura documental está incompleta.", ""
-        for page in pending:
-            yield "body", f"Fonte p. {page['pagina']} — {page['motivo']}", ""
+        yield "body", f"Concluído com ressalvas. {len(pending)} páginas da fonte ainda têm cobertura a conferir.", ""
+    for label, detail in notes[:9] if bounded else notes:
+        yield "body", f"{label} — {_brief(detail, 290) if bounded else detail}", ""
+    if bounded and len(notes) > 9:
+        yield "body", f"Outros {len(notes) - 9} grupos constam no pacote de verificação.", ""
 
 
-def _sections(records: list[dict], coverage: dict, filename: str, warnings: list[str]):
+def _sections(records: list[dict], coverage: dict, filename: str, warnings: list[str], *, bounded=True):
     groups = defaultdict(list)
     for record in records:
         if record["destino"] == "incluido":
@@ -92,14 +116,6 @@ def _sections(records: list[dict], coverage: dict, filename: str, warnings: list
     ordered = {**dict.fromkeys(CATEGORIES), **{name: None for name in groups}}
     yield "title", TITLE, ""
     yield "body", f"Fonte: {filename} | {len(coverage['paginas'])} páginas do Markdown. A numeração do relatório é distinta da fonte.", ""
-    yield "heading", "Resumo executivo", ""
-    yield from _review_caveats(coverage)
-    counts = coverage["totais_por_destino"]
-    yield "body", (f"Páginas do documento: {len(coverage['paginas'])}. "
-        f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
-        f"Excluídos: {counts.get('excluido', 0)}. Representações duplicadas: {counts.get('representacao_duplicada', 0)}."), ""
-    yield "body", f"Evidências literais conferidas mecanicamente: {coverage['evidencias_literais_conferidas']}. A análise automatizada é apoio documental e não constitui parecer ou aceite humano.", ""
-    yield from _synthesis_sections(coverage)
 
     def card(record):
         source_pages = ", ".join(map(str, record["paginas_origem"]))
@@ -108,7 +124,7 @@ def _sections(records: list[dict], coverage: dict, filename: str, warnings: list
         if record["destino"] == "pendente":
             yield "body", f"Pertinência pendente: {record['justificativa_destino']}", ""
         for key in ("ato", "decisao", "dispositivo", "entidades", "processos", "peticoes", "composicao",
-                    "apresentacoes", "campos_adicionais", "relacoes", "ressalvas"):
+                    "apresentacoes", "campos_adicionais", "relacoes"):
             for detail in _details("" if key == "campos_adicionais" else _label(key), record[key]):
                 yield "body", detail, ""
         references = dict.fromkeys((e["pagina"], e["trecho_literal"]) for e in _walk(record)
@@ -117,20 +133,28 @@ def _sections(records: list[dict], coverage: dict, filename: str, warnings: list
             yield "evidence", f"Evidência literal (fonte p. {page}): {quote.strip()}", ""
 
     yield "heading", "Resultados técnicos", ""
+    if not groups and not pending:
+        yield "body", "Nenhuma ficha no recorte analisado.", ""
     for category in ordered:
-        yield "heading", f"Fichas - {category}", ""
-        if not groups[category]:
-            yield "body", "Nenhum registro incluído nesta categoria no recorte analisado.", ""
-        for record in groups[category]:
-            yield from card(record)
-    yield "heading", "Pendências, divergências e limitações", ""
-    if not pending:
-        yield "body", "Nenhum evento foi classificado como pendente de pertinência pelo modelo.", ""
+        if groups.get(category):
+            yield "heading", f"Fichas - {category}", ""
+            for record in groups[category]:
+                yield from card(record)
     for record in pending:
         yield from card(record)
-    for warning in warnings:
-        yield "body", f"Aviso do conversor: {warning}", ""
-    yield "body", "Os controles automáticos de cobertura, evidências e navegação não comprovam completude semântica. Confira as fichas e a fonte quando necessário.", ""
+    yield "heading", "Resumo executivo", ""
+    counts = coverage["totais_por_destino"]
+    yield "body", (f"Páginas do documento: {len(coverage['paginas'])}. "
+        f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
+        f"Excluídos: {counts.get('excluido', 0)}. Representações duplicadas: {counts.get('representacao_duplicada', 0)}."), ""
+    yield "body", f"Evidências literais conferidas mecanicamente: {coverage['evidencias_literais_conferidas']}. A análise automatizada é apoio documental e não constitui parecer ou aceite humano.", ""
+    yield from _synthesis_sections(coverage)
+    if warnings and not bounded:
+        yield "heading", "Avisos técnicos da conversão", ""
+        for warning in warnings:
+            yield "body", warning, ""
+    yield from _review_caveats(coverage, [r for r in records if r["destino"] in {"incluido", "pendente"}],
+                               bounded=bounded)
 
 
 def _brief(value, length):
@@ -142,19 +166,6 @@ def _compact_sections(records, coverage, filename, warnings, limit):
     yield "title", TITLE, ""
     yield "body", f"Fonte: {_brief(filename, 120)} | {len(coverage['paginas'])} páginas do Markdown.", ""
     selected = records[:limit]
-    yield "heading", "Resumo executivo", ""
-    yield from _review_caveats(coverage)
-    counts = coverage["totais_por_destino"]
-    yield "body", (f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
-                   f"Excluídos: {counts.get('excluido', 0)}. "
-                   f"Representações duplicadas: {counts.get('representacao_duplicada', 0)}. "
-                   f"Evidências literais conferidas: {coverage['evidencias_literais_conferidas']}."), ""
-    yield "body", (f"Este PDF resume {len(selected)} de {len(records)} fichas incluídas ou pendentes. "
-                   "O Markdown e o pacote de verificação preservam as fichas e evidências detalhadas."), ""
-    if warnings:
-        yield "body", f"Avisos do conversor: {len(warnings)}. Consulte o Markdown para ler os avisos.", ""
-    yield "body", "A análise automatizada é apoio documental. Confira as fichas e as páginas da fonte.", ""
-    yield from _synthesis_sections(coverage)
     yield "heading", "Resultados técnicos", ""
     groups = defaultdict(list)
     for record in selected:
@@ -195,6 +206,20 @@ def _compact_sections(records, coverage, filename, warnings, limit):
                 lines.append(" | ".join(detail))
             yield "compact_card", "\n".join(lines), record["id"]
 
+    yield "heading", "Resumo executivo", ""
+    counts = coverage["totais_por_destino"]
+    yield "body", (f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
+                   f"Excluídos: {counts.get('excluido', 0)}. "
+                   f"Representações duplicadas: {counts.get('representacao_duplicada', 0)}. "
+                   f"Evidências literais conferidas: {coverage['evidencias_literais_conferidas']}."), ""
+    yield "body", (f"Este PDF resume {len(selected)} de {len(records)} fichas incluídas ou pendentes. "
+                   "O Markdown e o pacote de verificação preservam as fichas e evidências detalhadas."), ""
+    if warnings:
+        yield "body", f"Avisos do conversor: {len(warnings)}. Consulte o Markdown para ler os avisos.", ""
+    yield "body", "A análise automatizada é apoio documental. Confira as fichas e as páginas da fonte.", ""
+    yield from _synthesis_sections(coverage)
+    yield from _review_caveats(coverage, selected)
+
 
 def _footer(canvas, document):
     canvas.setStrokeColor(colors.HexColor("#CBD5E1"))
@@ -210,8 +235,11 @@ def _verify_pdf(data: bytes, expected: list[str]):
     if len(reader.pages) > MAX_REPORT_PAGES:
         raise AnvisaError(f"PDF: o relatório excede o limite de {MAX_REPORT_PAGES} páginas.")
     page_text = [" ".join(page.extract_text().split()) for page in reader.pages]
-    if not page_text or "Resumo executivo" not in page_text[0]:
-        raise AnvisaError("PDF: resumo executivo inicial não localizado.")
+    if not page_text or "Resultados técnicos" not in page_text[0]:
+        raise AnvisaError("PDF: resultados técnicos iniciais não localizados.")
+    location = [i for i, page in enumerate(page_text) if "Ressalvas e limites de cobertura" in page]
+    if location and location != [len(page_text) - 1]:
+        raise AnvisaError("PDF: as ressalvas devem ocupar somente a última página.")
     rendered = " ".join(page_text)
     if any(f"Ficha {rid} -" not in rendered for rid in expected):
         raise AnvisaError("PDF: ficha esperada não localizada no relatório.")
@@ -252,6 +280,10 @@ def _build_pdf(sections):
     story, expected = [], []
     for kind, text, key in sections:
         safe = escape(text).replace("\n", "<br/>")
+        if kind == "appendix":
+            story.append(PageBreak())
+            story.append(Paragraph(safe, styles["heading"]))
+            continue
         if kind in {"card", "compact_card"}:
             expected.append(key)
         if kind == "compact_card":
@@ -265,12 +297,12 @@ def _build_pdf(sections):
 
 
 def render(records: list[dict], coverage: dict, filename: str, warnings: list[str]):
-    sections = list(_sections(records, coverage, filename, warnings))
-    prefixes = {"title": "# ", "heading": "## ", "subheading": "### ", "card": "### "}
+    sections = list(_sections(records, coverage, filename, warnings, bounded=False))
+    prefixes = {"title": "# ", "heading": "## ", "appendix": "## ", "subheading": "### ", "card": "### "}
     markdown = "\n\n".join(prefixes.get(kind, "") + text.replace("<", "&lt;").replace(">", "&gt;")
                            for kind, text, _ in sections) + "\n"
     try:
-        pdf, checks = _build_pdf(sections)
+        pdf, checks = _build_pdf(_sections(records, coverage, filename, warnings))
     except _PageLimit:
         visible = [r for destination in ("pendente", "incluido") for r in records if r["destino"] == destination]
         limit = len(visible)

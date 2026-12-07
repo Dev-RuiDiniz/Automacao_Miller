@@ -197,7 +197,7 @@ def test_anvisa_v8_converts_uses_terra_and_packages_linked_pdf(monkeypatch, tmp_
     assert payload["bundle_sha256"] == hashlib.sha256(base64.b64decode(payload["bundle_base64"])).hexdigest()
     text = pdf_text(pdf)
     assert "Índice de assuntos" not in text
-    assert text.index("Resumo executivo") < text.index("Resultados técnicos") < text.index("Ficha " + rid)
+    assert text.index("Resultados técnicos") < text.index("Ficha " + rid) < text.index("Resumo executivo")
     assert "25351.000001/2026-00" in text
     assert "Art. 1. Aprovar a peticao." in text
     assert "1111111/26-1" in text and "2222222/26-2" in text
@@ -371,3 +371,25 @@ def test_render_markdown_endpoint_keeps_bullets_readable_without_raw_tables() ->
     assert "Evidência literal" in text
     assert "Prioridade: alta" in text
     assert not any(line.strip().startswith("|") for line in text.splitlines())
+
+def test_relatorio_coloca_ressalvas_agrupadas_em_uma_pagina_final():
+    record = full_record(1)
+    coverage = {
+        "paginas": [{"pagina": page} for page in range(1, 221)],
+        "totais_por_destino": {"incluido": 1},
+        "evidencias_literais_conferidas": 1,
+        "ressalvas_de_cobertura": [
+            *[{"pagina": page, "motivo": "Inventário a conferir."} for page in range(2, 181)],
+            {"pagina": 181, "motivo": "Aviso administrativo fora do recorte.", "entregavel": "fora_do_escopo"},
+            *[{"pagina": page, "motivo": f"Grupo distinto {page}."} for page in range(182, 221)],
+        ],
+    }
+    markdown, pdf, _ = anvisa_pdf.render([record], coverage, "sintetico.pdf", [])
+    pages = [p.extract_text() for p in PdfReader(BytesIO(pdf), strict=True).pages]
+    title = "Ressalvas e limites de cobertura"
+    assert "Ficha " + record["id"] in pages[0]
+    assert all(title not in page for page in pages[:-1])
+    assert title in pages[-1] and "2–180" in pages[-1]
+    assert "Outros" in pages[-1]
+    assert "fora do recorte" not in "".join(pages)
+    assert "Grupo distinto 220" in markdown

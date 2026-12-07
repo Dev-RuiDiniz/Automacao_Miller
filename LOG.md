@@ -8287,3 +8287,7 @@ O renderizador grava um checkpoint privado por protocolo e retoma apenas as pend
 ## 2026-12-04 — Consolida pendências de páginas de contexto
 
 O ensaio sintético na VPS de 04/12 mostrou que um bloco pendente exclusivo do contexto encerrava a síntese apesar de haver três fichas validadas. A finalização local transfere essa pendência para as páginas-alvo responsáveis e descarta a cópia contextual sem vínculo. O replay local do checkpoint sintético preservou as três fichas e gerou um PDF de quatro páginas.
+
+## 2026-12-07 — Enxuga as ressalvas no relatório
+
+O PDF apresenta as fichas antes dos avisos e reserva a última página para as ressalvas agrupadas. No ensaio com o DOU de 07/12, a conferência manual retirou avisos de 54 páginas fora do escopo e agrupou as 148 páginas restantes em cinco avisos. As 41 fichas existentes foram preservadas.

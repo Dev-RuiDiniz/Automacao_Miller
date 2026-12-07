@@ -2727,7 +2727,7 @@ def test_luna_truncamento_posterior_preserva_fichas_e_pdf(monkeypatch):
     assert calls == [[1, 2], [3, 4]]
     assert data["com_ressalvas"]
     assert data["report_context"]["pdf"]["fichas_no_pdf"] == 1
-    assert "Fonte p. 3" in data["report_markdown"]
+    assert "Fonte pp. 3–4" in data["report_markdown"]
     assert len(PdfReader(io.BytesIO(base64.b64decode(data["report_pdf_base64"]))).pages) <= 25
 
 
@@ -2867,4 +2867,5 @@ def test_luna_finaliza_pdf_quando_lote_vizinho_devolve_inventario_pendente(monke
         assert {r["id"] for r in records} == {"ANV8-P1-A", "ANV8-P2-A", "ANV8-P3-A"}
     pdf = PdfReader(io.BytesIO(base64.b64decode(report["report_pdf_base64"])), strict=True)
     assert 1 <= len(pdf.pages) <= 25
-    assert "Concluído com ressalvas" in (pdf.pages[0].extract_text() or "")
+    assert "Concluído com ressalvas" in (pdf.pages[-1].extract_text() or "")
+    assert "Concluído com ressalvas" not in (pdf.pages[0].extract_text() or "")

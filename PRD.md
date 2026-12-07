@@ -1370,3 +1370,5 @@ No Luna, cada lote tem até 50 páginas-alvo e pode fechar antes conforme o volu
 No Luna com conclusão com ressalvas, persista as faixas e as fichas validadas por protocolo, hash do Markdown, provedor e contrato. Ao continuar as pendências, envie somente as páginas-alvo ainda abertas e seu contexto, preserve as fichas aprovadas e confira os vínculos do inventário antes de fechar a cobertura.
 
 Se o inventário pendente de um lote se limitar a páginas enviadas como contexto e não vincular fichas ao lote, registre a ressalva nas páginas-alvo do lote responsável. Preserve as fichas já validadas ao concluir o relatório.
+
+O relatório apresenta as fichas técnicas primeiro. As ressalvas são agrupadas por motivo e faixa na última página, com limite de uma página. A classificação documental explícita fora do escopo exclui a ressalva da entrega e preserva seu registro de cobertura.

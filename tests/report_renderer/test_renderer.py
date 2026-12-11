@@ -197,7 +197,7 @@ def test_anvisa_v8_converts_uses_terra_and_packages_linked_pdf(monkeypatch, tmp_
     assert payload["bundle_sha256"] == hashlib.sha256(base64.b64decode(payload["bundle_base64"])).hexdigest()
     text = pdf_text(pdf)
     assert "Índice de assuntos" not in text
-    assert text.index("Resultados técnicos") < text.index("Ficha " + rid) < text.index("Resumo executivo")
+    assert text.index("Resumo executivo") < text.index("Resultados técnicos") < text.index("Ficha " + rid)
     assert "25351.000001/2026-00" in text
     assert "Art. 1. Aprovar a peticao." in text
     assert "1111111/26-1" in text and "2222222/26-2" in text
@@ -393,3 +393,30 @@ def test_relatorio_coloca_ressalvas_agrupadas_em_uma_pagina_final():
     assert "Outros" in pages[-1]
     assert "fora do recorte" not in "".join(pages)
     assert "Grupo distinto 220" in markdown
+
+
+def test_resumo_liga_as_tres_categorias_a_fichas_integrais():
+    categories = ["medicamentos", "suplementos alimentares", "estudos/ensaios clínicos", "certificações farmacêuticas"]
+    records = [dict(full_record(page), categoria=category, apresentacoes=[{"concentracao": "10 mg"}, {"concentracao": "20 mg"}])
+               for page, category in enumerate(categories, 1)]
+    coverage = {"paginas": [{"pagina": p} for p in range(1, 5)], "totais_por_destino": {"incluido": 4},
+                "evidencias_literais_conferidas": 4,
+                "ressalvas_de_cobertura": [{"pagina": 4, "motivo": "Inventário em revisão."}]}
+    _, data, _ = anvisa_pdf.render(records, coverage, "sintetico.pdf", [])
+    reader = PdfReader(BytesIO(data), strict=True)
+    pages = {page.indirect_reference.idnum: page.extract_text() for page in reader.pages}
+    targets = []
+    for page in reader.pages:
+        for ref in page.get("/Annots", []):
+            link = ref.get_object()
+            if link.get("/Subtype") == "/Link":
+                assert "Resumo executivo" in page.extract_text()
+                targets.append(pages[link["/Dest"][0].idnum])
+    assert len(targets) == 3
+    text = " ".join(" ".join(pages.values()).split())
+    assert text.index("Resumo executivo") < text.index("Ver ficha completa") < text.index("Resultados técnicos")
+    for target, record in zip(targets, records):
+        assert f"Ficha {record['id']} -" in target
+        assert "10 mg" in target and "20 mg" in target
+    assert len(reader.pages) <= 25
+    assert "Ressalvas e limites de cobertura" in reader.pages[-1].extract_text()

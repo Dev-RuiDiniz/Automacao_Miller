@@ -8291,3 +8291,11 @@ O ensaio sintético na VPS de 04/12 mostrou que um bloco pendente exclusivo do c
 ## 2026-12-07 — Enxuga as ressalvas no relatório
 
 O PDF apresenta as fichas antes dos avisos e reserva a última página para as ressalvas agrupadas. No ensaio com o DOU de 07/12, a conferência manual retirou avisos de 54 páginas fora do escopo e agrupou as 148 páginas restantes em cinco avisos. As 41 fichas existentes foram preservadas.
+
+## 2026-12-11 — Vincula o resumo às fichas integrais
+
+O renderizador usa destinos internos no PDF para medicamentos, suplementos e estudos clínicos. O ensaio local com o PDF arquivado de 07/12 preservou as 41 fichas e verificou 13 destinos. O teste sintético conferiu os links e a exibição das duas concentrações de exemplo na ficha.
+
+## 2026-12-11 — Abre o PDF com o resumo clicável
+
+O resumo antecede as fichas detalhadas. Os links apontam para as fichas posteriores no mesmo PDF, e as ressalvas permanecem na última página.

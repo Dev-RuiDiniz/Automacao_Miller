@@ -1371,4 +1371,6 @@ No Luna com conclusão com ressalvas, persista as faixas e as fichas validadas p
 
 Se o inventário pendente de um lote se limitar a páginas enviadas como contexto e não vincular fichas ao lote, registre a ressalva nas páginas-alvo do lote responsável. Preserve as fichas já validadas ao concluir o relatório.
 
-O relatório apresenta as fichas técnicas primeiro. As ressalvas são agrupadas por motivo e faixa na última página, com limite de uma página. A classificação documental explícita fora do escopo exclui a ressalva da entrega e preserva seu registro de cobertura.
+O relatório começa pelo resumo executivo com links internos e apresenta as fichas detalhadas em seguida. As ressalvas são agrupadas por motivo e faixa na última página, com limite de uma página. A classificação documental explícita fora do escopo exclui a ressalva da entrega e preserva seu registro de cobertura.
+
+O resumo executivo liga medicamentos, suplementos e estudos clínicos às fichas integrais incluídas no mesmo PDF. Exiba o link somente quando a ficha integral estiver presente. Mantenha o limite de 25 páginas e as ressalvas na página final.

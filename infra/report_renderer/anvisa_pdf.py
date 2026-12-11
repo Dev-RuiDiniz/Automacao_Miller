@@ -107,6 +107,37 @@ def _review_caveats(coverage, records=(), *, bounded=True):
         yield "body", f"Outros {len(notes) - 9} grupos constam no pacote de verificação.", ""
 
 
+LINK_CATEGORIES = {"medicamentos", "suplementos alimentares", "estudos/ensaios clínicos"}
+
+
+def _link_category(category):
+    category = category.casefold().split(" — ", 1)[0].strip()
+    return category in LINK_CATEGORIES
+
+
+def _summary_links(records):
+    for record in records:
+        if _link_category(record["categoria"]):
+            label = _brief(_value(record["objeto"]), 120) or record["id"]
+            yield "card_link", f"{record['categoria'].capitalize()} | {label}", record["id"]
+
+
+def _card(record):
+    source_pages = ", ".join(map(str, record["paginas_origem"]))
+    yield "card", f"Ficha {record['id']} - {_value(record['objeto']) or 'Objeto não identificado'}", record["id"]
+    yield "body", f"Fonte p. {source_pages} | ID interno | {record['categoria']}", ""
+    if record["destino"] == "pendente":
+        yield "body", f"Pertinência pendente: {record['justificativa_destino']}", ""
+    for key in ("ato", "decisao", "dispositivo", "entidades", "processos", "peticoes", "composicao",
+                "apresentacoes", "campos_adicionais", "relacoes"):
+        for detail in _details("" if key == "campos_adicionais" else _label(key), record[key]):
+            yield "body", detail, ""
+    references = dict.fromkeys((e["pagina"], e["trecho_literal"]) for e in _walk(record)
+                               if {"pagina", "trecho_literal"} <= e.keys())
+    for (page, quote) in references:
+        yield "evidence", f"Evidência literal (fonte p. {page}): {quote.strip()}", ""
+
+
 def _sections(records: list[dict], coverage: dict, filename: str, warnings: list[str], *, bounded=True):
     groups = defaultdict(list)
     for record in records:
@@ -117,20 +148,14 @@ def _sections(records: list[dict], coverage: dict, filename: str, warnings: list
     yield "title", TITLE, ""
     yield "body", f"Fonte: {filename} | {len(coverage['paginas'])} páginas do Markdown. A numeração do relatório é distinta da fonte.", ""
 
-    def card(record):
-        source_pages = ", ".join(map(str, record["paginas_origem"]))
-        yield "card", f"Ficha {record['id']} - {_value(record['objeto']) or 'Objeto não identificado'}", record["id"]
-        yield "body", f"Fonte p. {source_pages} | ID interno | {record['categoria']}", ""
-        if record["destino"] == "pendente":
-            yield "body", f"Pertinência pendente: {record['justificativa_destino']}", ""
-        for key in ("ato", "decisao", "dispositivo", "entidades", "processos", "peticoes", "composicao",
-                    "apresentacoes", "campos_adicionais", "relacoes"):
-            for detail in _details("" if key == "campos_adicionais" else _label(key), record[key]):
-                yield "body", detail, ""
-        references = dict.fromkeys((e["pagina"], e["trecho_literal"]) for e in _walk(record)
-                                   if {"pagina", "trecho_literal"} <= e.keys())
-        for (page, quote) in references:
-            yield "evidence", f"Evidência literal (fonte p. {page}): {quote.strip()}", ""
+    yield "heading", "Resumo executivo", ""
+    counts = coverage["totais_por_destino"]
+    yield "body", (f"Páginas do documento: {len(coverage['paginas'])}. "
+        f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
+        f"Excluídos: {counts.get('excluido', 0)}. Representações duplicadas: {counts.get('representacao_duplicada', 0)}."), ""
+    yield "body", f"Evidências literais conferidas mecanicamente: {coverage['evidencias_literais_conferidas']}. A análise automatizada é apoio documental e não constitui parecer ou aceite humano.", ""
+    yield from _synthesis_sections(coverage)
+    yield from _summary_links([r for r in records if r["destino"] in {"incluido", "pendente"}])
 
     yield "heading", "Resultados técnicos", ""
     if not groups and not pending:
@@ -139,16 +164,9 @@ def _sections(records: list[dict], coverage: dict, filename: str, warnings: list
         if groups.get(category):
             yield "heading", f"Fichas - {category}", ""
             for record in groups[category]:
-                yield from card(record)
+                yield from _card(record)
     for record in pending:
-        yield from card(record)
-    yield "heading", "Resumo executivo", ""
-    counts = coverage["totais_por_destino"]
-    yield "body", (f"Páginas do documento: {len(coverage['paginas'])}. "
-        f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
-        f"Excluídos: {counts.get('excluido', 0)}. Representações duplicadas: {counts.get('representacao_duplicada', 0)}."), ""
-    yield "body", f"Evidências literais conferidas mecanicamente: {coverage['evidencias_literais_conferidas']}. A análise automatizada é apoio documental e não constitui parecer ou aceite humano.", ""
-    yield from _synthesis_sections(coverage)
+        yield from _card(record)
     if warnings and not bounded:
         yield "heading", "Avisos técnicos da conversão", ""
         for warning in warnings:
@@ -166,6 +184,20 @@ def _compact_sections(records, coverage, filename, warnings, limit):
     yield "title", TITLE, ""
     yield "body", f"Fonte: {_brief(filename, 120)} | {len(coverage['paginas'])} páginas do Markdown.", ""
     selected = records[:limit]
+    yield "heading", "Resumo executivo", ""
+    counts = coverage["totais_por_destino"]
+    yield "body", (f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
+                   f"Excluídos: {counts.get('excluido', 0)}. "
+                   f"Representações duplicadas: {counts.get('representacao_duplicada', 0)}. "
+                   f"Evidências literais conferidas: {coverage['evidencias_literais_conferidas']}."), ""
+    yield "body", (f"Este PDF apresenta {len(selected)} de {len(records)} fichas incluídas ou pendentes. "
+                   "O Markdown e o pacote de verificação preservam as fichas e evidências detalhadas."), ""
+    if warnings:
+        yield "body", f"Avisos do conversor: {len(warnings)}. Consulte o Markdown para ler os avisos.", ""
+    yield "body", "A análise automatizada é apoio documental. Confira as fichas e as páginas da fonte.", ""
+    yield from _synthesis_sections(coverage)
+    yield from _summary_links(selected)
+
     yield "heading", "Resultados técnicos", ""
     groups = defaultdict(list)
     for record in selected:
@@ -174,6 +206,9 @@ def _compact_sections(records, coverage, filename, warnings, limit):
     for category, group in groups.items():
         yield "subheading", category, ""
         for record in group:
+            if _link_category(record["categoria"]):
+                yield from _card(record)
+                continue
             label = _brief(_value(record["objeto"]), 105) or "Objeto não identificado"
             pages = _brief(", ".join(map(str, record["paginas_origem"])), 50)
             act = _brief(_value(record["ato"]), 80)
@@ -206,18 +241,6 @@ def _compact_sections(records, coverage, filename, warnings, limit):
                 lines.append(" | ".join(detail))
             yield "compact_card", "\n".join(lines), record["id"]
 
-    yield "heading", "Resumo executivo", ""
-    counts = coverage["totais_por_destino"]
-    yield "body", (f"Incluídos: {counts.get('incluido', 0)}. Pendentes: {counts.get('pendente', 0)}. "
-                   f"Excluídos: {counts.get('excluido', 0)}. "
-                   f"Representações duplicadas: {counts.get('representacao_duplicada', 0)}. "
-                   f"Evidências literais conferidas: {coverage['evidencias_literais_conferidas']}."), ""
-    yield "body", (f"Este PDF resume {len(selected)} de {len(records)} fichas incluídas ou pendentes. "
-                   "O Markdown e o pacote de verificação preservam as fichas e evidências detalhadas."), ""
-    if warnings:
-        yield "body", f"Avisos do conversor: {len(warnings)}. Consulte o Markdown para ler os avisos.", ""
-    yield "body", "A análise automatizada é apoio documental. Confira as fichas e as páginas da fonte.", ""
-    yield from _synthesis_sections(coverage)
     yield from _review_caveats(coverage, selected)
 
 
@@ -235,8 +258,8 @@ def _verify_pdf(data: bytes, expected: list[str]):
     if len(reader.pages) > MAX_REPORT_PAGES:
         raise AnvisaError(f"PDF: o relatório excede o limite de {MAX_REPORT_PAGES} páginas.")
     page_text = [" ".join(page.extract_text().split()) for page in reader.pages]
-    if not page_text or "Resultados técnicos" not in page_text[0]:
-        raise AnvisaError("PDF: resultados técnicos iniciais não localizados.")
+    if not page_text or "Resumo executivo" not in page_text[0]:
+        raise AnvisaError("PDF: resumo executivo inicial não localizado.")
     location = [i for i, page in enumerate(page_text) if "Ressalvas e limites de cobertura" in page]
     if location and location != [len(page_text) - 1]:
         raise AnvisaError("PDF: as ressalvas devem ocupar somente a última página.")
@@ -277,6 +300,8 @@ def _build_pdf(sections):
     output = io.BytesIO()
     document = SimpleDocTemplate(output, pagesize=A4, title=TITLE, author="DB Tecnologia",
                                  leftMargin=16 * mm, rightMargin=16 * mm, topMargin=15 * mm, bottomMargin=18 * mm)
+    sections = list(sections)
+    anchors = {key: f"ficha-{index}" for index, (kind, _, key) in enumerate(sections) if kind == "card"}
     story, expected = [], []
     for kind, text, key in sections:
         safe = escape(text).replace("\n", "<br/>")
@@ -286,6 +311,15 @@ def _build_pdf(sections):
             continue
         if kind in {"card", "compact_card"}:
             expected.append(key)
+        if kind == "card_link":
+            anchor = anchors.get(key)
+            if anchor is None:
+                raise AnvisaError("PDF: link de ficha sem destino integral.")
+            story.append(Paragraph(
+                f'{safe} — <link href="#{anchor}" color="#1565A0"><u>Ver&#160;ficha&#160;completa</u></link>', styles["body"]))
+            continue
+        if kind == "card":
+            safe = f'<a name="{anchors[key]}"/>{safe}'
         if kind == "compact_card":
             heading, details = safe.split("<br/>", 1)
             story.append(_CompactCard(f"<b>{heading}</b><br/>{details}", styles[kind]))

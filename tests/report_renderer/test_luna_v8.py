@@ -2869,3 +2869,71 @@ def test_luna_finaliza_pdf_quando_lote_vizinho_devolve_inventario_pendente(monke
     assert 1 <= len(pdf.pages) <= 25
     assert "Concluído com ressalvas" in (pdf.pages[-1].extract_text() or "")
     assert "Concluído com ressalvas" not in (pdf.pages[0].extract_text() or "")
+
+
+def test_luna_json_invalido_em_101_a_114_preserva_nove_lotes_e_103_fichas(monkeypatch, diagnostics_root):
+    from infra.report_renderer import analysis_checkpoint
+
+    monkeypatch.setenv("ANVISA_LUNA_CONCLUIR_COM_RESSALVAS", "true")
+    ranges = [list(range(a, b + 1)) for a, b in
+              [(1, 10), (11, 14), (15, 22), (23, 43), (44, 50), (51, 68),
+               (69, 84), (85, 99), (100, 100), (101, 114), (115, 115)]]
+    monkeypatch.setattr(luna, "_luna_analysis_ranges", lambda pages: ranges)
+    calls = []
+    real_request = luna._request
+
+    def open_invalid(request, *, timeout):
+        body = {"model": luna.MODEL, "choices": [
+            {"finish_reason": "stop", "message": {"content": '{"paginas": ['}}]}
+        return io.BytesIO(json.dumps(body).encode())
+
+    monkeypatch.setattr(luna, "build_opener", lambda *_: SimpleNamespace(open=open_invalid))
+    interrupted = True
+
+    def request(messages, *args, **kwargs):
+        targets = json.loads(messages[-1]["content"])["paginas_alvo"]
+        calls.append(targets)
+        if targets[0] == 101:
+            if interrupted:
+                raise v.AnvisaError("IA: interrupção sintética para gravar o checkpoint.")
+            return real_request(messages, *args, **kwargs)
+        records = [full_record(p) if p == targets[0] else
+                   dict(full_record(p), destino="excluido") for p in targets if p <= 100]
+        if targets[0] == 1:
+            records.extend(full_record(p, suffix="B") for p in (1, 2, 3))
+        return response(targets, records)
+
+    monkeypatch.setattr(luna, "_request", request)
+    client = _client(monkeypatch)
+    payload = _payload(source(115))
+    headers = {"X-Internal-Token": "token-sintetico"}
+    assert client.post("/v1/analyze-anvisa-v8", json=payload, headers=headers).status_code == 502
+    identity = luna.checkpoint_identity(payload["markdown_sha256"], 115, "openrouter")
+    with analysis_checkpoint.AnalysisCheckpoint(identity, "protocolo-sintetico") as saved:
+        before = saved.load()["parts"]
+    assert len(before) == 9
+    assert sum(len(part[1]) for part in before.values()) == 103
+
+    interrupted = False
+    calls.clear()
+    result = client.post("/v1/analyze-anvisa-v8", json=payload, headers=headers)
+    assert result.status_code == 200, result.text
+    report = result.json()
+    diagnostics_saved = [json.loads(path.read_bytes()) for path in diagnostics_root.rglob("*.json")
+                         if path.name.startswith("ANV8D-")]
+    assert any(item.get("paginas_alvo") == list(range(101, 115))
+               and item.get("falha", {}).get("motivo") == "json_conteudo_invalido"
+               and "resposta_rejeitada" not in item for item in diagnostics_saved)
+    assert calls == ranges[9:]
+    assert report["com_ressalvas"]
+    with analysis_checkpoint.AnalysisCheckpoint(identity, "protocolo-sintetico") as saved:
+        after = saved.load()["parts"]
+    assert all(after[k] == part for k, part in before.items())
+    with ZipFile(io.BytesIO(base64.b64decode(report["bundle_base64"]))) as bundle:
+        coverage = json.loads(bundle.read("cobertura_anvisa_v8.json"))
+        records = [json.loads(line) for line in bundle.read("dados_anvisa_v8.jsonl").splitlines()]
+    assert len(records) == len({r["id"] for r in records}) == 103
+    assert [r["pagina"] for r in coverage["ressalvas_de_cobertura"]] == list(range(101, 115))
+    pdf = PdfReader(io.BytesIO(base64.b64decode(report["report_pdf_base64"])), strict=True)
+    assert 1 < len(pdf.pages) <= 25
+    assert "101–114" in pdf.pages[-1].extract_text()

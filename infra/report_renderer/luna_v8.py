@@ -382,6 +382,10 @@ class _RequestDiagnostic(v.AnvisaError):
         super().__init__(message)
 
 
+class _InvalidModelJSON(_RequestDiagnostic):
+    """Resposta indisponível para validação documental."""
+
+
 class _TransportError(_RequestDiagnostic):
     def __init__(self, provider, phase, timeout, exception):
         cause = exception.reason if isinstance(exception, URLError) else exception
@@ -581,7 +585,8 @@ def _request(messages, key, remaining, *, provider, schema, budget=None):
     except (ValueError, UnicodeError, RecursionError):
         if responses_api:
             raise _response_stream_error("evento_invalido", timeout, "IA: resposta HTTP do modelo inválida.") from None
-        raise v.AnvisaError("IA: resposta HTTP do modelo inválida.") from None
+        raise _InvalidModelJSON("IA: resposta HTTP do modelo inválida.",
+                                {"etapa": stage, "motivo": "json_http_invalido"}, timeout) from None
     try:
         if budget is not None:
             service_tier = body.get("service_tier")
@@ -610,8 +615,13 @@ def _request(messages, key, remaining, *, provider, schema, budget=None):
         return v.ModelResult(result, body.get("id"), metrics)
     except v.AnvisaError:
         raise
+    except json.JSONDecodeError as exc:
+        raise _InvalidModelJSON("IA: o modelo não retornou o JSON esperado.",
+                                {"etapa": "leitura", "motivo": "json_conteudo_invalido",
+                                 "linha": exc.lineno, "coluna": exc.colno}, timeout) from None
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
-        raise v.AnvisaError("IA: o modelo não retornou o JSON esperado.") from None
+        raise _InvalidModelJSON("IA: o modelo não retornou o JSON esperado.",
+                                {"etapa": "leitura", "motivo": "formato_resposta_invalido"}, timeout) from None
 
 
 def _restore_literal_evidence(result, pages, sent):
@@ -1826,6 +1836,10 @@ def _part(pages, targets, base, request, diagnose, *, resume=None, boundary_proo
             if not allow_qualified:
                 raise
             return _unclosed_part(targets, "Resposta da faixa excedeu o limite de saída e precisa de revisão.")
+        except _InvalidModelJSON:
+            if not allow_qualified:
+                raise
+            return _unclosed_part(targets, "Resposta da faixa não retornou JSON válido e precisa de revisão.")
     else:
         proof = {name: data[name] for name in ("paginas_alvo", "paginas_enviadas", "markdown_documental")}
         if resume["bloco"] != proof:
@@ -2396,7 +2410,7 @@ def _resume_luna_part(part, targets, pages, work, base, request, diagnose):
                 {"role": "user", "content": v._json(data).decode()}]
     try:
         result = request(messages, output_schema())
-    except v.AnvisaOutputLimit:
+    except (v.AnvisaOutputLimit, _InvalidModelJSON):
         return part
     saved = deepcopy(result)
     added = result.get("registros")
@@ -2580,6 +2594,12 @@ def analyze(markdown, page_count, expected_hash, key, timeout, *, provider, diag
             }
             if isinstance(exc, _ResponsesOutputLimit) and exc.incomplete_metrics:
                 details["metricas_resposta_incompleta"] = exc.incomplete_metrics
+            if isinstance(exc, _InvalidModelJSON):
+                scope = json.loads(messages[-1]["content"])
+                if "paginas_alvo" in scope:
+                    details["paginas_alvo"] = scope["paginas_alvo"]
+                reference = diagnose(details)
+                raise _InvalidModelJSON(f"{exc} Diagnóstico: {reference}.", exc.diagnostic, exc.timeout) from None
             reference = diagnose(details)
             error = v.AnvisaOutputLimit if isinstance(exc, v.AnvisaOutputLimit) else v.AnvisaError
             raise error(f"{exc} Diagnóstico: {reference}.") from None

@@ -8299,3 +8299,7 @@ O renderizador usa destinos internos no PDF para medicamentos, suplementos e est
 ## 2026-12-11 — Abre o PDF com o resumo clicável
 
 O resumo antecede as fichas detalhadas. Os links apontam para as fichas posteriores no mesmo PDF, e as ressalvas permanecem na última página.
+
+## 2026-12-15 — Isola respostas JSON inválidas por lote no Luna
+
+A falha de leitura deixa a faixa pendente em modo com ressalvas, com diagnóstico sem o corpo bruto. O cenário sintético reproduz a falha em 101–114 após nove lotes e 103 fichas preservadas.

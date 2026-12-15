@@ -1374,3 +1374,5 @@ Se o inventário pendente de um lote se limitar a páginas enviadas como context
 O relatório começa pelo resumo executivo com links internos e apresenta as fichas detalhadas em seguida. As ressalvas são agrupadas por motivo e faixa na última página, com limite de uma página. A classificação documental explícita fora do escopo exclui a ressalva da entrega e preserva seu registro de cobertura.
 
 O resumo executivo liga medicamentos, suplementos e estudos clínicos às fichas integrais incluídas no mesmo PDF. Exiba o link somente quando a ficha integral estiver presente. Mantenha o limite de 25 páginas e as ressalvas na página final.
+
+Em conclusão com ressalvas, uma resposta OpenRouter com JSON ilegível ou estrutura de transporte inesperada deixa apenas a faixa afetada pendente. O diagnóstico privado registra o tipo de falha e a faixa, e o checkpoint preserva as fichas já conferidas.
